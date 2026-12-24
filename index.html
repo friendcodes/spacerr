@@ -632,10 +632,6 @@
             <div><b>Split subparts</b><small>Separate (a), (b), (c) into their own slices</small></div>
             <label class="switch"><input id="splitSubpartsToggle" type="checkbox" checked aria-label="Split subparts"><i></i></label>
           </div>
-          <div class="divider"></div>
-          <div class="field-label"><label for="defaultMarksInput">Default marks</label></div>
-          <input id="defaultMarksInput" class="input" type="number" min="1" max="25" value="3" style="width:84px" aria-label="Default marks">
-          <p class="hint">Used when a question shows no mark number.</p>
         </div>
 
         <div class="panel glass">
@@ -646,6 +642,7 @@
           </div>
           <input id="mmSlider" type="range" min="10" max="45" step="1" value="22" aria-label="Millimetres of working space per mark">
           <div class="scale-marks"><span>compact</span><span>standard</span><span>generous</span></div>
+          <p class="hint">Marks come from the paper when they are shown. Questions without marks get 35 mm plus space for keywords like draw or explain.</p>
           <div class="divider"></div>
           <div class="field-label"><span>Writing paper</span></div>
           <div id="paperGroup" class="papers" role="group" aria-label="Writing paper style">
@@ -724,7 +721,7 @@
     'themeToggle', 'heroSection', 'dropZone', 'fileInput', 'chooseBtn', 'pasteBtn',
     'studioSection', 'fileBadge', 'fileName', 'fileMeta', 'changeFileBtn',
     'scanBanner', 'scanText', 'scanPct', 'scanBar',
-    'pageRangeField', 'pageRangeInput', 'rescanBtn', 'splitSubpartsToggle', 'defaultMarksInput',
+    'pageRangeField', 'pageRangeInput', 'rescanBtn', 'splitSubpartsToggle',
     'mmSlider', 'mmValue', 'paperGroup',
     'sumCount', 'sumMarks', 'genBtn', 'genWrap', 'genLabel', 'genPct', 'genBar', 'previewBtn',
     'slicesCount', 'selectAllBtn', 'sliceList', 'emptyState', 'toastWrap'
@@ -736,7 +733,6 @@
     pdfDoc: null,
     totalPages: 0,
     splitSubparts: true,
-    defaultMarks: 3,
     mmPerMark: 22,
     minSpaceMm: 25,
     maxSpaceMm: 240,
@@ -822,29 +818,39 @@
     ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     await page.render({ canvasContext: ctx, viewport }).promise;
-    const entry = { canvas, width: canvas.width, height: canvas.height, scale, ink: null };
+    const entry = { canvas, width: canvas.width, height: canvas.height, scale, ink: null, mask: null, page };
     state.pages.set(pageNum, entry);
     return entry;
   }
 
-  // One pass per page: how many dark pixels sit on each row.
-  // All snapping after that is O(1) lookups instead of repeated getImageData.
-  function inkProfile(entry) {
-    if (entry.ink) return entry.ink;
+  // One pass per page: mark every dark pixel and count ink rows.
+  // Snapping, cropping and splitting reuse this mask instead of reading pixels again.
+  function pageMask(entry) {
+    if (entry.mask) return entry;
     const { canvas, width: w, height: h } = entry;
     const data = canvas.getContext('2d').getImageData(0, 0, w, h).data;
+    const mask = new Uint8Array(w * h);
     const ink = new Uint16Array(h);
     for (let y = 0; y < h; y++) {
       let count = 0;
-      const row = y * w * 4;
-      for (let x = 0; x < w; x += 2) {
+      const off = y * w;
+      const row = off * 4;
+      for (let x = 0; x < w; x++) {
         const i = row + x * 4;
-        if (data[i] < 224 || data[i + 1] < 224 || data[i + 2] < 224) count++;
+        if (data[i] < 224 || data[i + 1] < 224 || data[i + 2] < 224) {
+          mask[off + x] = 1;
+          count++;
+        }
       }
       ink[y] = count;
     }
+    entry.mask = mask;
     entry.ink = ink;
-    return ink;
+    return entry;
+  }
+
+  function inkProfile(entry) {
+    return pageMask(entry).ink;
   }
 
   function snapY(pageNum, target, minY, maxY, prefer, band) {
@@ -899,17 +905,14 @@
     const w = entry.width, h = entry.height;
     const y0 = clamp(Math.floor(topY), 0, h - 1);
     const y1 = clamp(Math.ceil(bottomY), y0 + 1, h);
-    const bh = y1 - y0;
-    let data;
-    try { data = entry.canvas.getContext('2d').getImageData(0, y0, w, bh).data; } catch (e) { return { topY, bottomY, x0: 0, x1: w }; }
+    const { mask } = pageMask(entry);
     const col = new Uint16Array(w);
     let firstRow = -1, lastRow = -1;
-    for (let y = 0; y < bh; y++) {
+    for (let y = y0; y < y1; y++) {
       let rowInk = 0;
-      const off = y * w * 4;
+      const off = y * w;
       for (let x = 0; x < w; x++) {
-        const i = off + x * 4;
-        if (data[i] < 224 || data[i + 1] < 224 || data[i + 2] < 224) { col[x]++; rowInk++; }
+        if (mask[off + x]) { col[x]++; rowInk++; }
       }
       if (rowInk > 1) { if (firstRow < 0) firstRow = y; lastRow = y; }
     }
@@ -919,16 +922,45 @@
     if (minX < 0) return { topY, bottomY, x0: 0, x1: w };
     const padV = Math.max(6, Math.round(h * 0.0035));
     const padX = Math.max(10, Math.round(w * 0.007));
-    const nt = clamp(y0 + firstRow - padV, topY, bottomY - 8);
-    const nb = clamp(y0 + lastRow + 1 + padV, nt + 8, bottomY);
+    const nt = clamp(firstRow - padV, topY, bottomY - 8);
+    const nb = clamp(lastRow + 1 + padV, nt + 8, bottomY);
     return {
       topY: nt, bottomY: nb,
       x0: Math.max(0, minX - padX), x1: Math.min(w, maxX + 1 + padX)
     };
   }
 
+  // Safe place to split a slice: the nearest gap between ink rows, never inside a line.
+  function splitPoint(pageNum, topY, bottomY, target) {
+    const entry = state.pages.get(pageNum);
+    if (!entry) return -1;
+    const ink = inkProfile(entry);
+    const h = entry.height;
+    const lo = clamp(Math.floor(topY) + 8, 0, h);
+    const hi = clamp(Math.ceil(bottomY) - 8, 0, h);
+    if (hi <= lo) return -1;
+    let firstInk = -1, lastInk = -1;
+    for (let y = lo; y < hi; y++) if (ink[y] > 0) { if (firstInk < 0) firstInk = y; lastInk = y; }
+    if (firstInk < 0) return -1;
+    let best = -1, bestScore = Infinity;
+    let y = lo;
+    while (y < hi) {
+      if (ink[y] > 0) { y++; continue; }
+      const a = y;
+      while (y < hi && ink[y] === 0) y++;
+      const b = y;
+      if (a <= firstInk || b > lastInk) continue; // outer margin, not a gap inside the content
+      const width = b - a;
+      if (width < 3) continue;
+      const mid = (a + b) / 2;
+      const score = Math.abs(mid - target) - Math.min(width, 20) * 0.75;
+      if (score < bestScore) { bestScore = score; best = Math.round(mid); }
+    }
+    return best;
+  }
+
   async function extractPdfLines(pageNum, entry) {
-    const page = await state.pdfDoc.getPage(pageNum);
+    const page = entry.page || await state.pdfDoc.getPage(pageNum);
     const scale = entry.scale;
     const viewport = page.getViewport({ scale });
     const tc = await page.getTextContent();
@@ -980,14 +1012,21 @@
         ln.parts.sort((a, b) => a.x - b.x);
         let text = '';
         let end = null;
+        let marginMark = 0;
         for (const p of ln.parts) {
+          const pt = p.str.trim();
+          // A bare number far right on the line is a mark tag, not part of the question text.
+          if (p.x > viewport.width * 0.55 && /^[\[\(|]?\s*\d{1,2}\s*(?:marks?)?\s*[\]\)|]?$/i.test(pt)) {
+            const v = parseInt(pt.replace(/\D/g, ''), 10);
+            if (v >= 1 && v <= 25) { marginMark = v; continue; }
+          }
           if (end != null && p.x - end > ln.h * 0.28) text += ' ';
           text += p.str;
           end = p.x + p.w;
         }
         return {
           text: text.replace(/\s+/g, ' ').trim(),
-          minX: ln.minX, maxX: ln.maxX, topY: ln.topY, bottomY: ln.bottomY
+          minX: ln.minX, maxX: ln.maxX, topY: ln.topY, bottomY: ln.bottomY, marginMark
         };
       })
       .filter((l) => l.text);
@@ -1106,21 +1145,53 @@
   /* ============================================================
      Parsing: chrome filter, anchors, marks, slices
      ============================================================ */
+  const CHROME_RULES = [
+    /^(?:pmt|physicsandmathstutor|mathsmadeeasy|save my exams)\b/i,
+    /^this paper contains \d+ questions/i,
+    /^end of (?:paper|examination|question paper)/i,
+    /^please turn over\b/i,
+    /\bdo not (?:write|open|turn)\b/i,
+    /\bblank page\b/i,
+    /^©/,
+    /\bcopyright\b/i,
+    /^www\./i,
+    /^https?:\/\//i,
+    /^page\s+\d+(?:\s*(?:of|\/)\s*\d+)?$/i,
+    /^\[?\s*turn over\b/i,
+    /^(?:for\s+)?examiner(?:'|’)?s?\s+use\b/i,
+    /^question\s+(?:number|marks?)\b/i,
+    /^marked\s+by\b/i,
+    /^total\s+for\s+(?:this\s+)?paper\b/i
+  ];
+  const COVER_HEAD = /^(?:instructions?|information|advice|materials?|equipment|time allowed|duration|surname|forename|candidate(?:'|’)?s?\s+(?:name|number)|centre\s+(?:name|number)|read (?:these|this) instructions)\b/i;
+  const COVER_CUE = /\b(?:candidate|centre)\s+(?:name|number|no)\b|\b(?:for\s+)?examiner(?:'|’)?s?\s+use\b|\banswer\s+(?:all|any)\s+(?:the\s+)?questions\b|\bdo not (?:write|open|turn)\b|\byou must not\b|\bthe number of marks\b|\bcalculator\b|\bdictionary\b/i;
+
   function isChrome(line, W, H) {
     const t = line.text.replace(/\s+/g, ' ').trim();
     if (!t) return true;
-    if (/^(pmt|physicsandmathstutor|mathsmadeeasy|save my exams)\b/i.test(t)) return true;
-    if (/^this paper contains \d+ questions/i.test(t)) return true;
-    if (/^end of (paper|examination|question paper)/i.test(t)) return true;
-    if (/^turn over\b/i.test(t) && t.length < 24) return true;
-    if (/do not write/i.test(t) || /\bblank page\b/i.test(t)) return true;
-    if (/^©/.test(t) || /\bcopyright\b/i.test(t)) return true;
-    if (/^www\./i.test(t) || /^https?:\/\//i.test(t)) return true;
-    if (/^page\s+\d+(\s*(of|\/)\s*\d+)?$/i.test(t)) return true;
+    for (let i = 0; i < CHROME_RULES.length; i++) if (CHROME_RULES[i].test(t)) return true;
     if (line.topY < H * 0.045 && t.length < 70) return true;
     if (line.bottomY > H * 0.962 && t.length < 90) return true;
     if (line.bottomY > H * 0.93 && /^\d{1,3}$/.test(t)) return true;
     return false;
+  }
+
+  // Cover pages hold instructions and candidate details, not questions.
+  function isCoverPage(lines) {
+    let cues = 0;
+    for (const l of lines) {
+      const t = String(l.text || '').replace(/\s+/g, ' ').trim();
+      if (!t) continue;
+      if (t.length <= 60 && COVER_HEAD.test(t)) return true;
+      if (COVER_CUE.test(t)) cues++;
+    }
+    return cues >= 4;
+  }
+
+  const ROMAN_RANK = { i: 1, ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 7, viii: 8 };
+
+  function subRank(token) {
+    return ROMAN_RANK[token] || token.charCodeAt(0);
   }
 
   function classifyAnchor(line, W) {
@@ -1135,33 +1206,50 @@
     const um = t.match(/^\d{1,2}(?:\.\d+)?\s*([A-Za-z°%£$]+)\b/);
     if (um) {
       const u = um[1].toLowerCase();
-      if (['marks', 'mark', 'cm', 'mm', 'km', 'kg', 'ms', 'hz'].indexOf(u) !== -1 || (u.length === 1 && t.length <= 5)) return null;
+      if (['marks', 'mark', 'cm', 'mm', 'km', 'kg', 'ms', 'hz', 'm', 'g', 's', 'n', 'x', 'y', 't'].indexOf(u) !== -1 || (u.length === 1 && t.length <= 5)) return null;
     }
     if (/^\d+\.\d/.test(t) || /^\d{4}\b/.test(t)) return null;
 
-    // Parts like (a), (b) may sit a little further in than question numbers.
+    // Parts like (a), (b) or (i), (ii) sit a little further in than question numbers.
     if (line.minX <= W * 0.44) {
-      const sub = t.match(/^(?:\(\s*([a-h])\s*\)|([a-h])\s*\))(?:\s+|$|\.(?:\s|$))/i);
+      const sub = t.match(/^(?:\(\s*([a-h]|i{1,3}|iv|vi{0,3})\s*\)|([a-h])\s*\))(?:\s+|$|\.(?:\s|$))/i);
       if (sub) {
-        const letter = (sub[1] || sub[2]).toLowerCase();
-        return { type: 'sub', label: '(' + letter + ')' };
+        const tok = (sub[1] || sub[2]).toLowerCase();
+        const rest = t.slice(sub[0].length).trim();
+        // A bare label with only a number, or a line that reads like the middle of a sentence,
+        // is not a new part.
+        const sentence = /^[a-z]{2,}\b/.test(rest) && !/^(sin|cos|tan|sec|cosec|cot|log|ln|exp|dy|dx)\b/.test(rest);
+        if ((!rest || /[A-Za-z]/.test(rest)) && !sentence) {
+          return { type: 'sub', rank: subRank(tok), label: '(' + tok + ')' };
+        }
       }
     }
 
     if (line.minX > W * 0.32) return null;
 
-    // Standalone number on its own line: "1", "1.", "Q1"
+    // Standalone number on its own line: "1", "1.", "Question 1", "Q1"
     let m = t.match(/^(?:question\s+|q(?:uestion)?\.?\s*)?(\d{1,2})\s*[\.\):]?$/i);
     if (m) {
       const num = parseInt(m[1], 10);
-      if (num >= 1 && num <= 60) return { type: 'main', num, label: 'Q' + num };
+      if (num >= 1 && num <= 60) return { type: 'main', num, label: 'Q' + num, strong: true };
+    }
+    // "Question 1" or "Q1" followed by text.
+    m = t.match(/^(?:question\s+|q(?:uestion)?\.?\s*)(\d{1,2})\s*(?:[\.\):]\s*|\s+)(?=\S)/i);
+    if (m) {
+      const num = parseInt(m[1], 10);
+      if (num >= 1 && num <= 60) return { type: 'main', num, label: 'Q' + num, strong: true };
     }
     // Number followed by text. OCR often reads a leading "1" as l, I, | or !.
-    m = t.match(/^(?:question\s+|q(?:uestion)?\.?\s*)?([lI|!]|\d{1,2})(?:\s*[\.\):]\s*|\s+)(?=\S)/);
+    m = t.match(/^([lI|!]|\d{1,2})(?:\s*[\.\):]\s*|\s+)(?=\S)/);
     if (m) {
       const tok = m[1];
       const num = /^[lI|!]$/.test(tok) ? 1 : parseInt(tok, 10);
-      if (num >= 1 && num <= 60) return { type: 'main', num, label: 'Q' + num };
+      const sep = /[\.\):]/.test(m[0]);
+      const after = t.slice(m[0].length);
+      if (/^[=+\-−×÷*/%^<>]/.test(after)) return null;
+      // A wrapped fragment like "2 identical dice" or "3 times the radius" is not a heading.
+      if (!sep && /^[a-z]/.test(after)) return null;
+      if (num >= 1 && num <= 60) return { type: 'main', num, label: 'Q' + num, strong: sep };
     }
     return null;
   }
@@ -1172,20 +1260,21 @@
   }
 
   function detectMarks(lines, isStem, W) {
-    if (isStem) return { marks: 0, auto: false };
+    if (isStem) return 0;
     const raw = lines.map((l) => l.text).join(' ');
     const totalRe = /\(?\s*total\s+(?:for\s+(?:this\s+)?question\s+\d+\s+)?(?:is|=|:)?\s*(\d{1,2})\s*marks?\s*\)?/i;
     const total = raw.match(totalRe);
     const cleaned = raw.replace(new RegExp(totalRe.source, 'gi'), ' ');
     if (!state.splitSubparts && total) {
       const v = parseInt(total[1], 10);
-      if (v >= 1 && v <= 40) return { marks: v, auto: false };
+      if (v >= 1 && v <= 40) return v;
     }
     const vals = [];
 
     // 1. Short number sitting in the right margin of a line ("[2]", "(3)" or a bare "2").
     if (W) {
       for (const l of lines) {
+        if (l.marginMark) { vals.push(l.marginMark); continue; }
         if (l.minX < W * 0.55) continue;
         const mt = l.text.trim().match(/^[\[\(|]?\s*(\d{1,2})\s*(?:marks?)?\s*[\]\)|]?$/i);
         if (mt) { const v = parseInt(mt[1], 10); if (v >= 1 && v <= 25) vals.push(v); }
@@ -1205,15 +1294,15 @@
     if (vals.length) {
       const sum = vals.reduce((a, b) => a + b, 0);
       const last = vals[vals.length - 1];
-      if (vals.length > 1 && last === sum - last) return { marks: last, auto: false };
-      return { marks: Math.min(sum, 60), auto: false };
+      if (vals.length > 1 && last === sum - last) return last;
+      return Math.min(sum, 60);
     }
     const plain = cleaned.match(/(\d{1,2})\s*marks?\b/i);
     if (plain) {
       const v = parseInt(plain[1], 10);
-      if (v >= 1 && v <= 40) return { marks: v, auto: false };
+      if (v >= 1 && v <= 40) return v;
     }
-    return { marks: state.defaultMarks, auto: true };
+    return 0;
   }
 
   // Common sense room for a question. Drawing tasks and diagram labels need extra space.
@@ -1234,59 +1323,114 @@
     return parent + ' (' + letters[0] + ' to ' + letters[letters.length - 1] + ')';
   }
 
-  function buildPageSlices(pageNum, rawLines, entry, mainIn) {
+  function buildPageSlices(pageNum, rawLines, entry, carry) {
     const W = entry.width, H = entry.height;
     const pad = Math.max(8, Math.round(H * 0.006));
-    let main = mainIn || '';
+    let main = carry && carry.main ? carry.main : '';
+    let lastNum = carry && carry.lastNum ? carry.lastNum : 0;
+    const out = [];
+    if (isCoverPage(rawLines)) return { slices: out, main, lastNum };
+
     const content = [];
     const meta = []; // "Total for question ... marks" lines: used for marks only, never shown or cropped
     for (const l of rawLines) {
       const text = String(l.text || '').replace(/\s+/g, ' ').trim();
       if (!text) continue;
-      const line = { text, minX: l.minX, maxX: l.maxX, topY: l.topY, bottomY: l.bottomY };
+      const line = { text, minX: l.minX, maxX: l.maxX, topY: l.topY, bottomY: l.bottomY, marginMark: l.marginMark || 0 };
       if (/^[\(\[\s]*total\b/i.test(text) && /marks?\b/i.test(text) && text.length < 70) { meta.push(line); continue; }
       // A question heading at the very top of a page is content, not a page header.
       if (!isChrome(line, W, H) || classifyAnchor(line, W)) content.push(line);
     }
-    const out = [];
-    if (!content.length) return { slices: out, main };
+    if (!content.length) return { slices: out, main, lastNum };
     const carried = main; // question label carried over from earlier pages
 
-    // 1. Anchors, always in top-to-bottom order
+    // 1. Anchor candidates, top to bottom. Question numbers must form a rising chain,
+    // so stray numbers in instructions, data or formulas do not become questions.
     content.sort((a, b) => (a.topY - b.topY) || (a.minX - b.minX));
-    const anchors = [];
-    let pageMain = carried;
+    const found = [];
+    const infoAt = new Map();
     content.forEach((line, idx) => {
       const info = classifyAnchor(line, W);
       if (!info) return;
-      if (info.type === 'main') {
-        pageMain = info.label;
-        anchors.push({ lineIdx: idx, kind: 'main', main: info.label, label: info.label });
-      } else if (state.splitSubparts) {
-        anchors.push({ lineIdx: idx, kind: 'sub', main: pageMain, label: pageMain ? pageMain + ' ' + info.label : info.label });
+      infoAt.set(idx, info);
+      found.push({ lineIdx: idx, kind: info.type, info });
+    });
+
+    // One main candidate per number on this page: the clearest heading wins.
+    const mainsByNum = new Map();
+    for (const c of found) {
+      if (c.kind !== 'main') continue;
+      const prevLine = c.lineIdx > 0 ? content[c.lineIdx - 1] : null;
+      const gap = prevLine ? content[c.lineIdx].topY - prevLine.bottomY : H;
+      const line = content[c.lineIdx];
+      c.score = (c.info.strong ? 100 : 0) + (gap > H * 0.012 ? 30 : 0) + (line.minX <= W * 0.2 ? 10 : 0);
+      const old = mainsByNum.get(c.info.num);
+      if (!old || c.score > old.score) mainsByNum.set(c.info.num, c);
+    }
+    const acceptedMain = new Map();
+    let running = lastNum;
+    for (const c of found) {
+      if (c.kind !== 'main') continue;
+      if (mainsByNum.get(c.info.num) !== c) continue;
+      if (c.info.num <= running) continue;
+      running = c.info.num;
+      acceptedMain.set(c.lineIdx, c.info);
+    }
+    lastNum = running;
+
+    // 2. Anchors in order. Parts must rise in sequence within a question, like (a), (b), (c).
+    const anchors = [];
+    let pageMain = carried;
+    let lastSub = 0;
+    content.forEach((line, idx) => {
+      const mm = acceptedMain.get(idx);
+      if (mm) {
+        pageMain = mm.label;
+        lastSub = 0;
+        anchors.push({ lineIdx: idx, kind: 'main', main: mm.label, label: mm.label });
+        return;
       }
+      if (!state.splitSubparts) return;
+      const info = infoAt.get(idx);
+      if (!info || info.type !== 'sub') return;
+      if (info.rank <= lastSub) return;
+      lastSub = info.rank;
+      anchors.push({ lineIdx: idx, kind: 'sub', main: pageMain, label: (pageMain ? pageMain + ' ' : '') + info.label });
     });
     main = pageMain;
     const rawAnchorAt = new Set(anchors.map((a) => a.lineIdx));
 
-    // 2. Lead-in lines of a part (for example text right above (b)) move with it.
+    // 3. A lead-in paragraph directly above a later part moves with that part, whole.
     anchors.forEach((a, i) => {
       let start = a.lineIdx;
-      if (a.kind === 'sub' && i > 0) {
+      if (a.kind === 'sub' && i > 0 && anchors[i - 1].kind === 'sub' && anchors[i - 1].main === a.main) {
         const floor = anchors[i - 1].lineIdx;
-        let steps = 0;
-        while (start - 1 > floor && steps < 3) {
-          const prev = content[start - 1];
-          if (rawAnchorAt.has(start - 1)) break;
+        let s = start;
+        while (s - 1 > floor && !rawAnchorAt.has(s - 1)) {
+          const cur = content[s];
+          const prev = content[s - 1];
+          const lh = Math.max(8, cur.bottomY - cur.topY);
+          if (cur.topY - prev.bottomY > lh * 0.7) break; // start of a new paragraph
           if (endsWithMarks(prev.text)) break;
-          if (content[start].topY - prev.bottomY > H * 0.07) break;
-          start--; steps++;
+          s--;
+        }
+        // Move it only when the previous part has clearly ended.
+        if (s < start) {
+          const before = content[s - 1];
+          const cur = content[s];
+          const lh = Math.max(8, cur.bottomY - cur.topY);
+          const gap = cur.topY - before.bottomY;
+          if (rawAnchorAt.has(s - 1)) {
+            if (endsWithMarks(before.text)) start = s;
+          } else if (endsWithMarks(before.text) || gap > lh * 0.7) {
+            start = s;
+          }
         }
       }
       a.start = start;
     });
 
-    // 3. Slice before the first anchor (continued stem / page intro)
+    // 4. Slice before the first anchor (continued stem / page intro)
     if (anchors.length && anchors[0].start > 0) {
       const preLines = content.slice(0, anchors[0].start);
       const preText = preLines.map((l) => l.text).join(' ').trim();
@@ -1296,20 +1440,24 @@
         let rawBot = Math.min(preLines[preLines.length - 1].bottomY + pad * 0.7, nextTop - 2);
         const ext = inkSpanBelow(entry, preLines[preLines.length - 1].bottomY + 1, nextTop + 2, 0.06);
         if (ext > 0) rawBot = Math.max(rawBot, ext + pad);
-        const topY = snapY(pageNum, rawTop, Math.max(0, rawTop - 16), Math.min(H, rawTop + 6), 'up');
-        const bottomY = snapY(pageNum, rawBot, Math.max(topY + 14, rawBot - 14), Math.min(H, nextTop + 2), 'nearest');
+        let topY = snapY(pageNum, rawTop, Math.max(0, rawTop - 16), Math.min(H, rawTop + 6), 'up');
+        let bottomY = snapY(pageNum, rawBot, Math.max(topY + 14, rawBot - 14), Math.min(H, nextTop + 2), 'nearest');
+        topY = Math.min(topY, Math.floor(preLines[0].topY));
+        bottomY = Math.max(bottomY, Math.ceil(preLines[preLines.length - 1].bottomY));
+        if (ext > 0) bottomY = Math.max(bottomY, Math.min(ext + 1, nextTop + 2));
+        bottomY = Math.min(bottomY, Math.floor(content[anchors[0].start].topY) - 1);
         const box = autoCrop(entry, topY, Math.max(topY + 14, bottomY));
-        const dm = detectMarks(preLines, false, W);
+        const marks = detectMarks(preLines, false, W);
         const base = carried ? carried + ' continued' : 'Page ' + pageNum + ' intro';
         out.push({
           id: uid(), pageNum, base, seg: '', label: base, isStem: false,
           topY: box.topY, bottomY: box.bottomY, x0: box.x0, x1: box.x1,
-          marks: dm.auto ? 0 : dm.marks, marksAuto: dm.auto, hint: 0, enabled: true
+          marks, hint: spaceHint(preText), enabled: true
         });
       }
     }
 
-    // 4. One slice per anchor
+    // 5. One slice per anchor
     for (let i = 0; i < anchors.length; i++) {
       const a = anchors[i];
       const next = anchors[i + 1] || null;
@@ -1321,12 +1469,13 @@
       const isStem = a.kind === 'main' && !!next && next.kind === 'sub' && next.main === a.main;
       const first = block[0], last = block[block.length - 1];
       const rawTop = Math.max(0, first.topY - pad);
-      const nextTop = next ? content[next.start].topY - pad : H;
-      const limitY = next ? Math.min(H, nextTop + 2) : Math.round(H * 0.955);
+      const nextLine = next ? content[next.start] : null;
+      const nextTop = nextLine ? nextLine.topY - pad : H;
+      const limitY = nextLine ? Math.min(H, nextTop + 2) : Math.round(H * 0.955);
       // The "Total for question" line marks the end of the question, so nothing below it joins the slice.
       const metaBelow = meta.find((m) => m.topY > last.bottomY - 2 && m.topY < limitY);
       const inkLimit = metaBelow ? Math.max(last.bottomY + 1, metaBelow.topY - 2) : limitY;
-      let rawBot = next
+      let rawBot = nextLine
         ? Math.min(last.bottomY + pad * 0.6, nextTop - 2)
         : Math.min(H, last.bottomY + pad * 1.3);
 
@@ -1334,15 +1483,23 @@
       const ext = inkSpanBelow(entry, last.bottomY + 1, inkLimit, isStem || a.kind === 'main' ? 0.10 : 0.035);
       if (ext > 0) rawBot = Math.min(Math.max(rawBot, ext + pad), inkLimit);
 
-      const topY = snapY(pageNum, rawTop, Math.max(0, rawTop - 16), Math.min(H, rawTop + 6), 'up');
-      const maxBot = next ? Math.min(H, nextTop + 2) : (metaBelow ? inkLimit : H);
-      let bottomY = snapY(pageNum, rawBot, Math.max(topY + 12, rawBot - 14), Math.max(topY + 12, maxBot), next ? 'nearest' : 'down');
+      let topY = snapY(pageNum, rawTop, Math.max(0, rawTop - 16), Math.min(H, rawTop + 6), 'up');
+      const maxBot = nextLine ? Math.min(H, nextLine.topY - 1) : (metaBelow ? inkLimit : H);
+      let bottomY = snapY(pageNum, rawBot, Math.max(topY + 12, rawBot - 14), Math.max(topY + 12, maxBot), nextLine ? 'nearest' : 'down');
+      // Keep the edge in the gap around this block: never cut its own lines,
+      // and never reach up into the block above.
+      const prevBot = a.start > 0 ? content[a.start - 1].bottomY : 0;
+      topY = Math.min(topY, Math.floor(first.topY));
+      topY = Math.max(topY, Math.min(Math.floor(first.topY), Math.ceil(prevBot) + 1));
+      bottomY = Math.max(bottomY, Math.ceil(last.bottomY));
+      if (ext > 0) bottomY = Math.max(bottomY, Math.min(ext + 1, inkLimit));
+      if (nextLine) bottomY = Math.min(bottomY, Math.floor(nextLine.topY) - 1);
       bottomY = clamp(bottomY, topY + 12, H);
 
       // Total lines live between this block and the next question; give them to marks only.
-      const limitTop = next ? content[next.lineIdx].topY + 1 : H + 1;
+      const limitTop = nextLine ? nextLine.topY + 1 : H + 1;
       const blockMeta = meta.filter((m) => m.topY >= first.topY - 2 && m.topY < limitTop);
-      const dm = detectMarks(block.concat(blockMeta), isStem, W);
+      const marks = detectMarks(block.concat(blockMeta), isStem, W);
 
       const blockText = block.map((l) => l.text).join(' ');
 
@@ -1366,29 +1523,28 @@
       out.push({
         id: uid(), pageNum, base, seg: '', label: base, isStem,
         topY: box.topY, bottomY: box.bottomY, x0: box.x0, x1: box.x1,
-        marks: isStem ? 0 : dm.marks, marksAuto: isStem ? false : dm.auto,
-        hint: isStem ? 0 : spaceHint(blockText),
+        marks: isStem ? 0 : marks, hint: isStem ? 0 : spaceHint(blockText),
         enabled: true
       });
     }
 
-    // 5. Fallback: whole page as one slice
+    // 6. Fallback: whole page as one slice
     if (!out.length) {
       const rawTop = content.length ? content[0].topY - pad : 0;
       const rawBot = content.length ? content[content.length - 1].bottomY + pad * 1.3 : H;
       const topY = snapY(pageNum, Math.max(0, rawTop), 0, Math.max(0, rawTop + 20), 'up');
       const bottomY = clamp(snapY(pageNum, rawBot, Math.max(topY + 20, rawBot - 20), H, 'down'), topY + 20, H);
-      const dm = detectMarks(content.concat(meta), false, W);
+      const marks = detectMarks(content.concat(meta), false, W);
       const base = state.sourceType === 'image' ? 'Full image' : 'Page ' + pageNum;
       const box = autoCrop(entry, topY, bottomY);
       out.push({
         id: uid(), pageNum, base, seg: '', label: base, isStem: false,
         topY: box.topY, bottomY: box.bottomY, x0: box.x0, x1: box.x1,
-        marks: dm.marks, marksAuto: dm.auto, hint: spaceHint(content.map((l) => l.text).join(' ')), enabled: true
+        marks, hint: spaceHint(content.map((l) => l.text).join(' ')), enabled: true
       });
     }
 
-    return { slices: out, main };
+    return { slices: out, main, lastNum };
   }
 
   /* ============================================================
@@ -1423,7 +1579,7 @@
     scanUI(true, 'Reading document…', 2);
     try {
       const all = [];
-      let main = '';
+      const carry = { main: '', lastNum: 0 };
       for (let k = 0; k < pages.length; k++) {
         if (token !== state.scanToken) return;
         const pageNum = pages[k];
@@ -1437,8 +1593,9 @@
         if (token !== state.scanToken) return;
         scanUI(true, `Building slices for page ${pageNum}…`, 18 + share);
         await tick();
-        const res = buildPageSlices(pageNum, lines, entry, main);
-        main = res.main;
+        const res = buildPageSlices(pageNum, lines, entry, carry);
+        carry.main = res.main;
+        carry.lastNum = res.lastNum;
         for (const s of res.slices) all.push(s);
       }
       if (token !== state.scanToken) return;
@@ -1499,6 +1656,7 @@
       cx.imageSmoothingQuality = 'high';
       cx.drawImage(src, ctxX0, ctxTop, ctxX1 - ctxX0, ctxBottom - ctxTop, 0, 0, c.width, c.height);
       hit = { url: c.toDataURL('image/jpeg', 0.9), w: c.width, h: c.height };
+      if (state.thumbs.size > 36) state.thumbs.delete(state.thumbs.keys().next().value);
       state.thumbs.set(key, hit);
     }
     return { x0: b.x0, x1: b.x1, top: b.top, bottom: b.bottom, W: b.W, H: b.H, ctxX0, ctxX1, ctxTop, ctxBottom, url: hit.url, cw: hit.w, ch: hit.h };
@@ -1512,19 +1670,20 @@
   /* ============================================================
      Slice list UI
      ============================================================ */
+  // Room uses the paper's mark number when it is shown. Without marks, use a
+  // standard block plus space for keywords, so every question still gets room.
+  const BASE_ROOM_MM = 35;
   function spaceFor(slice) {
     if (slice.isStem) return 0;
     const m = Math.max(0, Number(slice.marks) || 0);
     const hint = Number(slice.hint) || 0;
-    if (m === 0 && hint === 0) return 0;
+    if (m === 0) return clamp(BASE_ROOM_MM + hint, state.minSpaceMm, state.maxSpaceMm);
     return clamp(Math.round(m * state.mmPerMark) + hint, state.minSpaceMm, state.maxSpaceMm);
   }
 
   function roomText(slice) {
     if (slice.isStem) return 'Stem and diagram';
-    const mm = spaceFor(slice);
-    if (mm === 0) return 'No working space';
-    return mm + ' mm room';
+    return spaceFor(slice) + ' mm room';
   }
 
   function cropHtml(s) {
@@ -1562,9 +1721,9 @@
           '</div>' +
           '<div class="tools">' +
             (s.isStem ? '' :
-              '<div class="stepper" title="Marks for this slice">' +
+              '<div class="stepper" title="Marks for this slice (optional)">' +
                 '<button type="button" data-act="marks-dec" aria-label="Decrease marks">−</button>' +
-                '<input type="number" inputmode="numeric" min="1" max="40" step="1" value="' + (Number(s.marks) || 1) + '" data-act="marks-set" aria-label="Marks">' +
+                '<input type="number" inputmode="numeric" min="0" max="40" step="1" value="' + (Number(s.marks) || 0) + '" data-act="marks-set" aria-label="Marks">' +
                 '<button type="button" data-act="marks-inc" aria-label="Increase marks">+</button>' +
               '</div>') +
             '<button type="button" class="tbtn" data-act="split-mid" title="Split this slice in the middle">Split</button>' +
@@ -1632,9 +1791,8 @@
     if (!s) return;
 
     if (act === 'marks-dec' || act === 'marks-inc') {
-      const base = Number(s.marks) || 1;
-      s.marks = clamp(act === 'marks-inc' ? base + 1 : base - 1, 1, 40);
-      s.marksAuto = false;
+      const base = Number(s.marks) || 0;
+      s.marks = clamp(act === 'marks-inc' ? base + 1 : base - 1, 0, 40);
       const input = card.querySelector('input[data-act="marks-set"]');
       if (input) input.value = s.marks;
       scheduleRooms();
@@ -1733,8 +1891,7 @@
       card.classList.toggle('is-off', !s.enabled);
       updateSummary();
     } else if (act === 'marks-set') {
-      s.marks = clamp(Math.round(Number(t.value) || 1), 1, 40);
-      s.marksAuto = false;
+      s.marks = clamp(Math.round(Number(t.value) || 0), 0, 40);
       t.value = s.marks;
       scheduleRooms();
     }
@@ -1748,7 +1905,7 @@
     const s = state.slices[+card.dataset.idx];
     if (!s) return;
     const v = Math.round(Number(t.value));
-    if (v >= 1 && v <= 40) { s.marks = v; s.marksAuto = false; scheduleRooms(); }
+    if (v >= 0 && v <= 40) { s.marks = v; scheduleRooms(); }
   });
 
   /* ============================================================
@@ -1758,11 +1915,11 @@
     const orig = state.slices[idx];
     if (!orig) return;
     const r = clamp(ratio, 0.02, 0.98);
-    let y = orig.topY + (orig.bottomY - orig.topY) * r;
-    // Land on the nearest clean line of paper, so text and diagrams stay whole.
-    y = snapY(orig.pageNum, y, orig.topY + 10, orig.bottomY - 10, 'nearest', 1);
+    const target = orig.topY + (orig.bottomY - orig.topY) * r;
+    // Land on a real gap between lines, so no line of text is cut in half.
+    const y = splitPoint(orig.pageNum, orig.topY, orig.bottomY, target);
     if (y <= orig.topY + 8 || y >= orig.bottomY - 8) {
-      toast('Click closer to the middle of the slice.', 'err');
+      toast('Click between two lines or blocks to split here.', 'err');
       return;
     }
     dropThumbs(orig.id);
@@ -1770,9 +1927,7 @@
     const top = Object.assign({}, orig, { id: uid(), seg: seg + 'a', bottomY: y });
     const bot = Object.assign({}, orig, {
       id: uid(), seg: seg + 'b', topY: y, isStem: false,
-      marks: orig.isStem ? state.defaultMarks : orig.marks,
-      marksAuto: orig.isStem ? true : orig.marksAuto,
-      hint: 0
+      marks: 0, hint: 0
     });
     top.label = orig.base + ' ' + top.seg;
     bot.label = orig.base + ' ' + bot.seg;
@@ -1927,11 +2082,14 @@
           x: MX, y: A4_H - top - 10.5, size: 9.2, font: bold,
           color: s.isStem ? rgb(0.33, 0.36, 0.44) : rgb(0.25, 0.22, 0.82)
         });
-        const right = s.isStem ? 'Stem' : (Number(s.marks) || 0) + ' mark' + (Number(s.marks) === 1 ? '' : 's');
-        page.drawText(winAnsi(right), {
-          x: MX + CW - font.widthOfTextAtSize(winAnsi(right), 8), y: A4_H - top - 10, size: 8, font,
-          color: rgb(0.52, 0.55, 0.62)
-        });
+        const marksN = Number(s.marks) || 0;
+        const right = s.isStem ? 'Stem' : (marksN > 0 ? marksN + ' mark' + (marksN === 1 ? '' : 's') : '');
+        if (right) {
+          page.drawText(winAnsi(right), {
+            x: MX + CW - font.widthOfTextAtSize(winAnsi(right), 8), y: A4_H - top - 10, size: 8, font,
+            color: rgb(0.52, 0.55, 0.62)
+          });
+        }
         page.drawLine({
           start: { x: MX, y: A4_H - top - 14.5 }, end: { x: MX + CW, y: A4_H - top - 14.5 },
           thickness: 0.5, color: rgb(0.87, 0.89, 0.93)
@@ -2181,13 +2339,6 @@
   els.splitSubpartsToggle.addEventListener('change', (e) => {
     state.splitSubparts = e.target.checked;
     if (state.sourceType === 'image' || state.pdfDoc) scan();
-  });
-  els.defaultMarksInput.addEventListener('change', (e) => {
-    state.defaultMarks = clamp(Math.round(Number(e.target.value) || 3), 1, 25);
-    e.target.value = state.defaultMarks;
-    let changed = false;
-    state.slices.forEach((s) => { if (!s.isStem && s.marksAuto) { s.marks = state.defaultMarks; changed = true; } });
-    if (changed) renderSlices();
   });
 
   els.mmSlider.addEventListener('input', (e) => {
