@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Spacerr. Slice, space, solve.</title>
+<title>Spacerr</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
@@ -546,10 +546,8 @@
     <a class="brand" href="#" onclick="return false" aria-label="Spacerr">
       <span class="orb" aria-hidden="true"></span>
       <b>Spacerr</b>
-      <small>pdf</small>
     </a>
     <div class="top-right">
-      <span class="pill"><span class="dot"></span>Runs on your device</span>
       <button id="themeToggle" class="icon-btn" type="button" aria-label="Toggle colour theme">
         <svg class="ic-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
         <svg class="ic-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2 12h2.5M19.5 12H22M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>
@@ -561,17 +559,13 @@
 <main>
   <!-- HERO -->
   <section id="heroSection" class="hero">
-    <span class="kicker"><i></i>Worksheet studio</span>
-    <h1>Slice. Space. <em>Solve.</em></h1>
-    <p class="lead">Drop in a past paper, textbook page or screenshot. Spacerr finds every question and part, keeps diagrams whole, and lays out an A4 sheet that is ready to print, with room to think.</p>
-
     <div id="dropZone" class="drop glass" role="button" tabindex="0" aria-label="Upload a pdf or image">
       <input id="fileInput" type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp,image/gif,image/bmp" hidden>
       <div class="drop-orb" aria-hidden="true">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0L7 9m5-5l5 5M4 17v1.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V17"/></svg>
       </div>
       <h2>Drop a pdf or screenshot</h2>
-      <p class="sub">or press ⌘V / Ctrl+V to paste from your clipboard</p>
+      <p class="sub">or press Ctrl+V to paste</p>
       <div class="row">
         <button id="chooseBtn" class="btn btn-primary" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0l-4-4m4 4l4-4M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/></svg>
@@ -582,13 +576,7 @@
           Paste
         </button>
       </div>
-      <p class="hint">pdf, png, jpg or webp. Files never leave your device</p>
-    </div>
-
-    <div class="features">
-      <span>Private by design</span>
-      <span>Smart question split</span>
-      <span>Spaced A4 sheets</span>
+      <p class="hint">pdf, png, jpg or webp</p>
     </div>
   </section>
 
@@ -618,14 +606,13 @@
     <div class="workspace">
       <aside class="controls">
         <div class="panel glass">
-          <h3 class="eyebrow"><b>01</b> Question splitting</h3>
+          <h3 class="eyebrow">Question splitting</h3>
           <div id="pageRangeField">
             <label class="field-label" for="pageRangeInput">Pages to scan</label>
             <div class="row-gap">
               <input id="pageRangeInput" class="input mono" type="text" value="all" placeholder="all or 1 to 4" autocomplete="off" spellcheck="false">
               <button id="rescanBtn" class="btn btn-ghost btn-sm" type="button">Scan</button>
             </div>
-            <p class="hint">For example <code>all</code> or <code>1 to 4</code>.</p>
           </div>
           <div class="divider"></div>
           <div class="toggle-row">
@@ -635,16 +622,16 @@
         </div>
 
         <div class="panel glass">
-          <h3 class="eyebrow"><b>02</b> Space and paper</h3>
+          <h3 class="eyebrow">Space and paper</h3>
           <div class="field-label">
             <label for="mmSlider">Room per mark</label>
             <output id="mmValue">22 mm</output>
           </div>
           <input id="mmSlider" type="range" min="10" max="45" step="1" value="22" aria-label="Millimetres of working space per mark">
           <div class="scale-marks"><span>compact</span><span>standard</span><span>generous</span></div>
-          <p class="hint">Marks come from the paper when they are shown. Questions without marks get 35 mm plus space for keywords like draw or explain.</p>
+          <p class="hint">Marks come from the paper. Questions without marks use 35 mm plus space for keywords.</p>
           <div class="divider"></div>
-          <div class="field-label"><span>Writing paper</span></div>
+          <div class="field-label"><span>Paper style</span></div>
           <div id="paperGroup" class="papers" role="group" aria-label="Writing paper style">
             <button class="paper" type="button" data-paper="dots" aria-pressed="true"><span class="swatch"></span>Dotted grid</button>
             <button class="paper" type="button" data-paper="squares" aria-pressed="false"><span class="swatch"></span>5 mm squares</button>
@@ -667,7 +654,6 @@
             Download spaced pdf
           </button>
           <button id="previewBtn" class="preview" type="button" hidden>Open pdf in a new tab</button>
-          <p class="note">A4, crisp crops, your paper style</p>
         </div>
       </aside>
 
@@ -683,20 +669,21 @@
         <div id="emptyState" class="empty card" hidden>
           <div class="drop-orb" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></div>
           <b>No questions found</b>
-          <p>Check the page range, or load a clearer pdf or screenshot. You can also adjust how the page is split in the panel.</p>
+          <p>Check the page range or load a clearer file.</p>
         </div>
       </section>
     </div>
   </section>
 </main>
 
-<footer class="site">Spacerr. Slice, space, solve. &nbsp;&nbsp; <b>Made by Mayukhjit Chakraborty</b></footer>
+<footer class="site"><b>Made by Mayukhjit Chakraborty</b></footer>
 
 <div id="toastWrap" class="toasts" aria-live="polite"></div>
 
 <!-- engines -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@pdf-lib/fontkit@1.1.1/dist/fontkit.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 <script>
 (function () {
@@ -1940,6 +1927,19 @@
      PDF generation
      ============================================================ */
   const A4_W = 595.28, A4_H = 841.89, MM = 2.83465;
+  const PDF_FONT_SERIF = 'https://raw.githubusercontent.com/google/fonts/main/ofl/instrumentserif/InstrumentSerif-Regular.ttf';
+  const PDF_FONT_SERIF_ITALIC = 'https://raw.githubusercontent.com/google/fonts/main/ofl/instrumentserif/InstrumentSerif-Italic.ttf';
+
+  async function fetchPdfFont(url) {
+    try {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 7000);
+      const res = await fetch(url, { signal: ctl.signal });
+      clearTimeout(timer);
+      if (!res.ok) return null;
+      return new Uint8Array(await res.arrayBuffer());
+    } catch (e) { return null; }
+  }
 
   async function generatePdf() {
     if (state.generating) return;
@@ -1956,14 +1956,21 @@
     try {
       const { PDFDocument, rgb, StandardFonts } = PDFLib;
       const doc = await PDFDocument.create();
-      const font = await doc.embedFont(StandardFonts.Helvetica);
-      const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+      let serif = await doc.embedFont(StandardFonts.TimesRoman);
+      let serifItalic = await doc.embedFont(StandardFonts.TimesRomanItalic);
+      const sans = await doc.embedFont(StandardFonts.Helvetica);
+      if (window.fontkit) {
+        try {
+          doc.registerFontkit(window.fontkit);
+          const [sb, ib] = await Promise.all([fetchPdfFont(PDF_FONT_SERIF), fetchPdfFont(PDF_FONT_SERIF_ITALIC)]);
+          if (sb) serif = await doc.embedFont(sb, { subset: true });
+          if (ib) serifItalic = await doc.embedFont(ib, { subset: true });
+        } catch (e) { /* keep the built in serif */ }
+      }
       const stemName = state.fileName.replace(/\.[a-z0-9]+$/i, '') || 'worksheet';
-      const printName = winAnsi(stemName);
-      doc.setTitle(winAnsi(stemName + ' spaced worksheet'));
-      doc.setCreator('Spacerr');
+      doc.setTitle(winAnsi(stemName + ' worksheet'));
 
-      const MX = 36, MT = 36, MB = 38, CW = A4_W - MX * 2, BOTTOM = A4_H - MB;
+      const MX = 46, MT = 46, MB = 42, CW = A4_W - MX * 2, BOTTOM = A4_H - MB;
       const imgCache = new Map();
       const gridCache = new Map();
 
@@ -1993,7 +2000,7 @@
       const embedGrid = async (style, w, h) => {
         const key = style + ':' + Math.round(w) + ':' + Math.round(h);
         if (gridCache.has(key)) return gridCache.get(key);
-        const k = 2.5;
+        const k = 3;
         const c = document.createElement('canvas');
         c.width = Math.max(2, Math.round(w * k));
         c.height = Math.max(2, Math.round(h * k));
@@ -2002,8 +2009,8 @@
         cx.fillRect(0, 0, c.width, c.height);
         const step = 5 * MM * k;
         if (style === 'dots') {
-          cx.fillStyle = '#b4bbca';
-          const r = 1.6;
+          cx.fillStyle = '#a9b1c1';
+          const r = 1.5;
           for (let gx = step; gx < c.width - 2; gx += step) {
             for (let gy = step; gy < c.height - 2; gy += step) {
               cx.beginPath();
@@ -2012,15 +2019,15 @@
             }
           }
         } else if (style === 'squares') {
-          cx.strokeStyle = '#d3d8e4';
-          cx.lineWidth = 1;
+          cx.strokeStyle = '#d2d8e3';
+          cx.lineWidth = 1.2;
           cx.beginPath();
           for (let gx = step; gx < c.width; gx += step) { cx.moveTo(gx, 0); cx.lineTo(gx, c.height); }
           for (let gy = step; gy < c.height; gy += step) { cx.moveTo(0, gy); cx.lineTo(c.width, gy); }
           cx.stroke();
         } else if (style === 'lines') {
-          cx.strokeStyle = '#cdd3e0';
-          cx.lineWidth = 1;
+          cx.strokeStyle = '#ccd3df';
+          cx.lineWidth = 1.2;
           cx.beginPath();
           const ls = 8 * MM * k;
           for (let gy = ls; gy < c.height; gy += ls) { cx.moveTo(4 * k, gy); cx.lineTo(c.width - 4 * k, gy); }
@@ -2036,9 +2043,8 @@
       let pageNo = 1;
       let top = MT;
       const footer = (pg, n) => {
-        pg.drawText(winAnsi('Spacerr: ' + printName), { x: MX, y: 20, size: 7, font, color: rgb(0.55, 0.57, 0.64) });
         const ns = String(n);
-        pg.drawText(ns, { x: A4_W - MX - font.widthOfTextAtSize(ns, 7), y: 20, size: 7, font, color: rgb(0.55, 0.57, 0.64) });
+        pg.drawText(ns, { x: (A4_W - sans.widthOfTextAtSize(ns, 7.5)) / 2, y: 24, size: 7.5, font: sans, color: rgb(0.62, 0.64, 0.70) });
       };
       footer(page, 1);
       const newPage = () => {
@@ -2056,43 +2062,48 @@
         // --- slice image: always centred, at the same scale as the page, even after side cropping ---
         const im = await embedSlice(s);
         let drawW = CW * im.frac, drawH = drawW * (im.h / im.w);
-        const capH = (BOTTOM - MT) * 0.66;
+        const headH = 27;
+        const gap = 14;
+        const padImg = 9;
+        const reqWork = s.isStem ? 0 : spaceFor(s) * MM;
+        const hasSpace = !s.isStem && reqWork > 0;
+        const capH = (BOTTOM - MT - headH - gap - padImg) * (hasSpace ? 0.56 : 0.86);
         if (drawH > capH) { const k = capH / drawH; drawW *= k; drawH *= k; }
 
-        const headH = 17;
-        const gap = s.isStem ? 12 : 18;
-        const padImg = s.isStem ? 0 : 6;
-        let workH = s.isStem ? 0 : spaceFor(s) * MM;
-        const hasSpace = !s.isStem && workH > 0;
-        const maxWork = BOTTOM - MT - headH - drawH - padImg - gap;
-        if (workH > maxWork) workH = Math.max(28, maxWork);
-        const blockH = headH + drawH + (hasSpace ? padImg + workH : 0) + gap;
+        // The working area always runs to the bottom of the page. A new page starts
+        // when the room chosen for this question cannot fit under its image.
+        const fitWork = Math.max(0, BOTTOM - MT - headH - drawH - padImg);
+        const blockH = headH + drawH + (hasSpace ? padImg + Math.min(reqWork, fitWork) : 0) + gap;
 
         // keep a stem on the same page as its first part when there is room
         let look = 0;
         if (s.isStem) {
           const n = active[i + 1];
           const ne = n ? state.pages.get(n.pageNum) : null;
-          if (n && ne) look = Math.min(170, headH + CW * ((n.bottomY - n.topY) / ne.width) + 28);
+          if (n && ne) {
+            const nh = CW * ((n.bottomY - n.topY) / ne.width);
+            const nw = n.isStem ? 0 : Math.min(spaceFor(n) * MM, 120);
+            look = Math.min(300, headH + nh + nw + 40);
+          }
         }
         if (top > MT + 4 && top + blockH + look > BOTTOM) newPage();
 
         // --- title row ---
         page.drawText(winAnsi(s.label), {
-          x: MX, y: A4_H - top - 10.5, size: 9.2, font: bold,
-          color: s.isStem ? rgb(0.33, 0.36, 0.44) : rgb(0.25, 0.22, 0.82)
+          x: MX, y: A4_H - top - 15, size: 15, font: s.isStem ? serifItalic : serif,
+          color: rgb(0.07, 0.08, 0.11)
         });
         const marksN = Number(s.marks) || 0;
-        const right = s.isStem ? 'Stem' : (marksN > 0 ? marksN + ' mark' + (marksN === 1 ? '' : 's') : '');
+        const right = s.isStem ? '' : (marksN > 0 ? marksN + ' mark' + (marksN === 1 ? '' : 's') : '');
         if (right) {
           page.drawText(winAnsi(right), {
-            x: MX + CW - font.widthOfTextAtSize(winAnsi(right), 8), y: A4_H - top - 10, size: 8, font,
-            color: rgb(0.52, 0.55, 0.62)
+            x: MX + CW - sans.widthOfTextAtSize(winAnsi(right), 7.8), y: A4_H - top - 14.2, size: 7.8, font: sans,
+            color: rgb(0.42, 0.45, 0.53)
           });
         }
         page.drawLine({
-          start: { x: MX, y: A4_H - top - 14.5 }, end: { x: MX + CW, y: A4_H - top - 14.5 },
-          thickness: 0.5, color: rgb(0.87, 0.89, 0.93)
+          start: { x: MX, y: A4_H - top - 21 }, end: { x: MX + CW, y: A4_H - top - 21 },
+          thickness: 0.6, color: rgb(0.82, 0.84, 0.89)
         });
         top += headH;
 
@@ -2100,22 +2111,27 @@
         page.drawImage(im.img, { x: MX + (CW - drawW) / 2, y: A4_H - top - drawH, width: drawW, height: drawH });
         top += drawH;
 
-        // --- working space ---
+        // --- working space: fills the rest of the page ---
         if (hasSpace) {
           top += padImg;
-          const gy = A4_H - top - workH;
-          page.drawRectangle({
-            x: MX, y: gy, width: CW, height: workH,
-            borderColor: rgb(0.86, 0.88, 0.92), borderWidth: 0.55,
-            color: state.gridStyle === 'blank' ? undefined : rgb(1, 1, 1)
-          });
-          if (state.gridStyle !== 'blank' && workH > 8) {
-            const gim = await embedGrid(state.gridStyle, CW - 2.4, workH - 2.4);
-            page.drawImage(gim, { x: MX + 1.2, y: gy + 1.2, width: CW - 2.4, height: workH - 2.4 });
+          const gh = BOTTOM - top;
+          if (gh > 4) {
+            const gy = A4_H - top - gh;
+            page.drawRectangle({
+              x: MX, y: gy, width: CW, height: gh,
+              borderColor: rgb(0.82, 0.85, 0.90), borderWidth: 0.6,
+              color: rgb(1, 1, 1)
+            });
+            if (state.gridStyle !== 'blank' && gh > 20) {
+              const inset = 1.4;
+              const gim = await embedGrid(state.gridStyle, CW - inset * 2, gh - inset * 2);
+              page.drawImage(gim, { x: MX + inset, y: gy + inset, width: CW - inset * 2, height: gh - inset * 2 });
+            }
           }
-          top += workH;
+          top = BOTTOM;
+        } else {
+          top += gap;
         }
-        top += gap;
       }
 
       setGen('Finishing PDF…', 98);
