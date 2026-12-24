@@ -1,0 +1,2243 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Spacerr. Slice, space, solve.</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+<script>
+  (function(){try{var t=localStorage.getItem('spacerr-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t;}catch(e){}})();
+</script>
+<style>
+  :root{
+    --font-sans:'Manrope',system-ui,-apple-system,'Segoe UI',sans-serif;
+    --font-serif:'Instrument Serif',Georgia,'Times New Roman',serif;
+    --font-mono:'JetBrains Mono',ui-monospace,Menlo,Consolas,monospace;
+    --ease:cubic-bezier(.22,1,.36,1);
+    --bg:#f1f0ea;
+    --ink:#111318;
+    --ink-2:#555a67;
+    --ink-3:#8b8f9c;
+    --glass:rgba(255,255,255,.52);
+    --glass-2:rgba(255,255,255,.72);
+    --field:rgba(255,255,255,.66);
+    --track:rgba(17,19,24,.12);
+    --stroke:rgba(17,19,24,.08);
+    --hi:rgba(255,255,255,.92);
+    --shadow:0 26px 60px -30px rgba(22,26,48,.32),0 2px 6px -2px rgba(22,26,48,.06);
+    --shadow-sm:0 12px 30px -22px rgba(22,26,48,.35);
+    --accent:#4338e6;
+    --accent-2:#10b5c9;
+    --accent-soft:rgba(67,56,230,.10);
+    --warm:#ff8f63;
+    --grad:linear-gradient(115deg,#5a50ff 0%,#3f8cff 46%,#2fd0c2 100%);
+    --ok:#0e9f6e;--err:#dd2f4b;
+    --s1:#8a7cff;--s2:#5ac8ff;--s3:#ffb58e;--s4:#e4a1ff;
+    --blur:blur(22px) saturate(165%);
+  }
+  [data-theme="dark"]{
+    --bg:#06070a;
+    --ink:#f4f2ec;
+    --ink-2:#a9adba;
+    --ink-3:#727686;
+    --glass:rgba(20,22,30,.50);
+    --glass-2:rgba(22,25,34,.78);
+    --field:rgba(255,255,255,.055);
+    --track:rgba(255,255,255,.14);
+    --stroke:rgba(255,255,255,.09);
+    --hi:rgba(255,255,255,.14);
+    --shadow:0 32px 70px -30px rgba(0,0,0,.75),0 2px 8px -2px rgba(0,0,0,.45);
+    --shadow-sm:0 14px 34px -22px rgba(0,0,0,.7);
+    --accent:#8d85ff;
+    --accent-2:#3fd8e6;
+    --accent-soft:rgba(141,133,255,.14);
+    --grad:linear-gradient(115deg,#7b6cff 0%,#4f9dff 46%,#3fe0d0 100%);
+    color-scheme:dark;
+  }
+  *,*::before,*::after{box-sizing:border-box}
+  [hidden]{display:none!important}
+  html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
+  body{
+    margin:0;min-height:100vh;font-family:var(--font-sans);font-size:14px;line-height:1.5;
+    color:var(--ink);background:var(--bg);overflow-x:hidden;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
+    transition:background .5s var(--ease),color .5s var(--ease);
+  }
+  ::selection{background:var(--accent);color:#fff}
+  ::-webkit-scrollbar{width:8px;height:8px}
+  ::-webkit-scrollbar-track{background:transparent}
+  ::-webkit-scrollbar-thumb{background:var(--track);border-radius:99px}
+  ::-webkit-scrollbar-thumb:hover{background:var(--ink-3)}
+  :focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:10px}
+  button,input{font-family:inherit}
+  button{cursor:pointer}
+  button:disabled{cursor:not-allowed}
+
+  /* ---------- liquid backdrop ---------- */
+  .fluid{position:fixed;inset:0;z-index:-2;overflow:hidden;pointer-events:none}
+  .fluid i{position:absolute;display:block;border-radius:50%;will-change:transform;animation:drift 34s var(--ease) infinite alternate;opacity:.62}
+  .fluid i:nth-child(1){width:64vmax;height:64vmax;left:-20vmax;top:-28vmax;background:radial-gradient(closest-side,var(--s1),transparent 72%);animation-duration:36s}
+  .fluid i:nth-child(2){width:56vmax;height:56vmax;right:-18vmax;top:-10vmax;background:radial-gradient(closest-side,var(--s2),transparent 72%);animation-duration:42s;animation-delay:-8s}
+  .fluid i:nth-child(3){width:52vmax;height:52vmax;left:22vmax;bottom:-26vmax;background:radial-gradient(closest-side,var(--s3),transparent 72%);animation-duration:38s;animation-delay:-16s}
+  .fluid i:nth-child(4){width:44vmax;height:44vmax;right:4vmax;bottom:-18vmax;background:radial-gradient(closest-side,var(--s4),transparent 72%);animation-duration:46s;animation-delay:-22s}
+  [data-theme="dark"] .fluid i{opacity:.30}
+  @keyframes drift{
+    0%{transform:translate3d(0,0,0) scale(1) rotate(0deg)}
+    50%{transform:translate3d(5vw,5vh,0) scale(1.14) rotate(40deg)}
+    100%{transform:translate3d(-4vw,7vh,0) scale(.92) rotate(-25deg)}
+  }
+  .grain{
+    position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.5;mix-blend-mode:soft-light;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.5'/%3E%3C/svg%3E");
+  }
+
+  /* ---------- glass surfaces ---------- */
+  .glass{
+    position:relative;background:var(--glass);border:1px solid var(--stroke);
+    -webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);
+    box-shadow:inset 0 1px 0 var(--hi),var(--shadow);border-radius:26px;
+  }
+  .glass::after{
+    content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity .45s var(--ease);
+    background:radial-gradient(520px circle at var(--mx,50%) var(--my,0%),rgba(255,255,255,.34),transparent 58%);
+    mix-blend-mode:soft-light;
+  }
+  [data-theme="dark"] .glass::after{background:radial-gradient(520px circle at var(--mx,50%) var(--my,0%),rgba(160,170,255,.22),transparent 58%)}
+  .glass:hover::after{opacity:1}
+  .card{background:var(--glass-2);border:1px solid var(--stroke);border-radius:22px;box-shadow:inset 0 1px 0 var(--hi),var(--shadow-sm)}
+
+  /* ---------- top bar ---------- */
+  .topbar{position:sticky;top:0;z-index:40;padding:14px clamp(14px,3.5vw,36px) 6px}
+  .topbar-inner{
+    max-width:1180px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:14px;
+    padding:8px 10px 8px 14px;border-radius:999px;
+  }
+  .brand{display:flex;align-items:center;gap:11px;min-width:0;text-decoration:none;color:inherit}
+  .orb{
+    position:relative;width:30px;height:30px;border-radius:50%;flex:none;
+    background:conic-gradient(from 210deg,#5a50ff,#3f8cff,#2fd0c2,#ffb58e,#5a50ff);
+    box-shadow:0 0 0 1px rgba(255,255,255,.5) inset,0 6px 16px -6px rgba(70,60,255,.7);
+    animation:orb 9s linear infinite;
+  }
+  .orb::after{content:"";position:absolute;inset:5px;border-radius:50%;background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.9),rgba(255,255,255,.12) 55%,transparent 70%)}
+  @keyframes orb{to{transform:rotate(360deg)}}
+  .brand b{font-family:var(--font-serif);font-weight:400;font-size:23px;letter-spacing:-.01em;line-height:1;white-space:nowrap}
+  .brand small{
+    font-family:var(--font-mono);font-size:10.5px;letter-spacing:.02em;color:var(--ink-2);
+    padding:3px 8px;border-radius:999px;border:1px solid var(--stroke);background:var(--field);
+  }
+  .top-right{display:flex;align-items:center;gap:8px}
+  .pill{
+    display:inline-flex;align-items:center;gap:8px;padding:7px 13px;border-radius:999px;font-size:11.5px;font-weight:600;color:var(--ink-2);
+    border:1px solid var(--stroke);background:var(--field);white-space:nowrap;
+  }
+  .pill .dot{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 0 rgba(14,159,110,.5);animation:ping 2.4s infinite}
+  @keyframes ping{0%{box-shadow:0 0 0 0 rgba(14,159,110,.45)}70%{box-shadow:0 0 0 7px rgba(14,159,110,0)}100%{box-shadow:0 0 0 0 rgba(14,159,110,0)}}
+  .icon-btn{
+    width:38px;height:38px;border-radius:50%;display:inline-grid;place-items:center;flex:none;
+    border:1px solid var(--stroke);background:var(--field);color:var(--ink-2);transition:transform .3s var(--ease),color .3s,background .3s;
+  }
+  .icon-btn:hover{color:var(--ink);transform:rotate(-12deg) scale(1.04)}
+  .icon-btn:active{transform:scale(.94)}
+  .icon-btn svg{width:16px;height:16px}
+  [data-theme="dark"] .ic-sun{display:block}[data-theme="dark"] .ic-moon{display:none}
+  .ic-sun{display:none}.ic-moon{display:block}
+
+  /* ---------- buttons ---------- */
+  .btn{
+    display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:999px;
+    padding:11px 20px;font-size:13px;font-weight:700;letter-spacing:-.01em;text-decoration:none;
+    transition:transform .3s var(--ease),box-shadow .3s var(--ease),background .3s,color .3s,opacity .3s;
+    white-space:nowrap;
+  }
+  .btn svg{width:16px;height:16px}
+  .btn:active{transform:scale(.965)}
+  .btn-primary{color:#fff;background:var(--grad);box-shadow:0 14px 28px -14px rgba(70,64,240,.75),inset 0 1px 0 rgba(255,255,255,.35)}
+  .btn-primary:hover{transform:translateY(-1px);box-shadow:0 18px 34px -14px rgba(70,64,240,.85),inset 0 1px 0 rgba(255,255,255,.4)}
+  .btn-primary:disabled{opacity:.5;box-shadow:none;transform:none}
+  .btn-ghost{color:var(--ink);background:var(--field);border:1px solid var(--stroke)}
+  .btn-ghost:hover{background:var(--glass-2)}
+  .btn-sm{padding:7px 13px;font-size:12px;font-weight:600}
+  .btn-white{color:#14133a;background:#fff;box-shadow:0 12px 26px -14px rgba(0,0,0,.55),inset 0 1px 0 #fff}
+  .btn-white:hover{transform:translateY(-1px);background:#f6f6ff}
+  .btn-white:disabled{opacity:.45;box-shadow:none;transform:none}
+
+  /* ---------- hero ---------- */
+  .hero{
+    min-height:calc(100svh - 200px);display:flex;flex-direction:column;align-items:center;justify-content:center;
+    text-align:center;padding:10px clamp(16px,4vw,32px) 70px;
+  }
+  .kicker{
+    display:inline-flex;align-items:center;gap:9px;padding:7px 14px;border-radius:999px;font-size:12px;font-weight:600;
+    letter-spacing:.02em;color:var(--ink-2);border:1px solid var(--stroke);background:var(--glass-2);
+    box-shadow:inset 0 1px 0 var(--hi);animation:rise .8s var(--ease) both;
+  }
+  .kicker i{display:block;width:6px;height:6px;border-radius:50%;background:var(--grad)}
+  .hero h1{
+    font-family:var(--font-serif);font-weight:400;font-size:clamp(56px,10vw,124px);line-height:.92;letter-spacing:-.025em;
+    margin:22px 0 18px;animation:rise .9s .06s var(--ease) both;
+  }
+  .hero h1 em{
+    font-style:italic;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent;
+    padding-right:.06em;
+  }
+  .hero p.lead{
+    max-width:600px;margin:0;color:var(--ink-2);font-size:clamp(14px,1.35vw,16px);line-height:1.65;
+    animation:rise .9s .12s var(--ease) both;
+  }
+  @keyframes rise{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+
+  .drop{
+    position:relative;width:min(720px,100%);margin-top:38px;padding:36px 26px 30px;border-radius:34px;cursor:pointer;
+    text-align:center;overflow:hidden;transition:transform .5s var(--ease),box-shadow .5s var(--ease);
+    animation:rise .9s .18s var(--ease) both;
+  }
+  .drop::before{
+    content:"";position:absolute;inset:0;border-radius:inherit;padding:1.6px;pointer-events:none;opacity:0;transition:opacity .45s;
+    background:conic-gradient(from var(--ang,0deg),transparent 0 45%,#6a5cff 62%,#35d0c4 78%,#ffb58e 88%,transparent 100%);
+    -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;
+    animation:angspin 5s linear infinite;
+  }
+  @property --ang{syntax:'<angle>';initial-value:0deg;inherits:false}
+  @keyframes angspin{to{--ang:360deg}}
+  .drop:hover,.drop.is-drag{transform:translateY(-3px);box-shadow:inset 0 1px 0 var(--hi),0 34px 70px -32px rgba(50,44,180,.45)}
+  .drop:hover::before,.drop.is-drag::before{opacity:1}
+  .drop.is-drag{background:var(--glass-2)}
+  .drop-orb{
+    width:62px;height:62px;margin:0 auto 18px;border-radius:50%;display:grid;place-items:center;color:#fff;
+    background:var(--grad);box-shadow:0 18px 36px -16px rgba(70,64,240,.8),inset 0 1px 0 rgba(255,255,255,.45);
+    transition:transform .5s var(--ease);
+  }
+  .drop:hover .drop-orb{transform:translateY(-4px) scale(1.05)}
+  .drop-orb svg{width:24px;height:24px}
+  .drop h2{font-family:var(--font-serif);font-weight:400;font-size:clamp(24px,3vw,32px);letter-spacing:-.01em;margin:0 0 6px}
+  .drop .sub{color:var(--ink-2);font-size:13px;margin:0 0 22px}
+  .drop .row{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
+  .drop .hint{margin-top:18px;font-size:11px;color:var(--ink-3);letter-spacing:.02em}
+  .features{
+    display:flex;flex-wrap:wrap;justify-content:center;gap:6px 22px;margin-top:26px;font-size:12px;color:var(--ink-2);
+    animation:rise .9s .24s var(--ease) both;
+  }
+  .features span{display:inline-flex;align-items:center;gap:7px}
+  .features span::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--accent);opacity:.7}
+
+  /* ---------- studio ---------- */
+  .studio{max-width:1180px;margin:0 auto;padding:8px clamp(14px,3.5vw,36px) 60px;display:flex;flex-direction:column;gap:16px}
+  .filebar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:11px 12px 11px 14px;border-radius:24px}
+  .file-info{display:flex;align-items:center;gap:12px;min-width:0}
+  .file-badge{
+    width:42px;height:42px;border-radius:14px;display:grid;place-items:center;flex:none;font-family:var(--font-mono);
+    font-size:11px;font-weight:600;letter-spacing:.02em;color:var(--accent);background:var(--accent-soft);
+    border:1px solid var(--stroke);
+  }
+  .file-badge[data-kind="img"]{color:#0a8f9f;background:rgba(16,181,201,.12)}
+  [data-theme="dark"] .file-badge[data-kind="img"]{color:#5fe0ec}
+  .file-info b{display:block;font-size:14px;font-weight:700;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:min(46vw,420px)}
+  .file-info small{display:block;font-size:11.5px;color:var(--ink-3)}
+
+  .scan{display:flex;align-items:center;gap:12px;padding:12px 16px;border-radius:20px;overflow:hidden}
+  .scan .ring{width:18px;height:18px;border-radius:50%;border:2px solid var(--stroke);border-top-color:var(--accent);animation:spin 1s linear infinite;flex:none}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .scan .body{flex:1;min-width:0}
+  .scan .line{display:flex;justify-content:space-between;gap:10px;font-size:11.5px;font-weight:600;color:var(--ink-2);margin-bottom:6px}
+  .scan .track{height:5px;border-radius:99px;background:var(--track);overflow:hidden}
+  .scan .track i{display:block;height:100%;width:0;border-radius:99px;background:var(--grad);transition:width .25s linear}
+
+  .workspace{display:grid;grid-template-columns:minmax(0,350px) minmax(0,1fr);gap:18px;align-items:start}
+  .controls{display:flex;flex-direction:column;gap:14px;position:sticky;top:82px;max-height:calc(100svh - 96px);overflow:auto;padding-bottom:4px;scrollbar-width:thin}
+  .panel{padding:19px 18px 18px;border-radius:24px}
+  .eyebrow{
+    display:flex;align-items:center;gap:9px;margin:0 0 14px;font-size:12.5px;font-weight:600;letter-spacing:.01em;
+    color:var(--ink-2);
+  }
+  .eyebrow b{font-family:var(--font-serif);font-weight:400;font-style:italic;font-size:15px;letter-spacing:0;color:var(--accent);text-transform:none}
+  .field-label{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:12px;font-weight:600;color:var(--ink-2);margin-bottom:7px}
+  .field-label output{font-family:var(--font-mono);font-size:11.5px;font-weight:600;color:var(--accent)}
+  .row-gap{display:flex;gap:8px}
+  .input{
+    width:100%;padding:10px 12px;border-radius:14px;border:1px solid var(--stroke);background:var(--field);color:var(--ink);
+    font-size:13px;transition:border-color .25s,box-shadow .25s,background .25s;min-width:0;
+  }
+  .input:hover{border-color:var(--ink-3)}
+  .input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft);background:var(--glass-2)}
+  .input.mono{font-family:var(--font-mono);font-size:12.5px}
+  input[type=number].input{text-align:center;font-family:var(--font-mono);font-weight:600;font-size:12.5px;-moz-appearance:textfield}
+  input[type=number]::-webkit-outer-spin-button,input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+  .hint{font-size:11px;color:var(--ink-3);margin:7px 0 0;line-height:1.45}
+  .divider{height:1px;background:var(--stroke);margin:15px 0}
+  .toggle-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .toggle-row + .toggle-row{margin-top:12px}
+  .toggle-row b{display:block;font-size:12.5px;font-weight:600;color:var(--ink)}
+  .toggle-row small{display:block;font-size:11px;color:var(--ink-3);line-height:1.4;margin-top:1px}
+  .switch{position:relative;width:42px;height:24px;flex:none;display:block}
+  .switch input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer;z-index:1}
+  .switch i{
+    position:absolute;inset:0;border-radius:999px;background:var(--track);transition:background .35s var(--ease);
+  }
+  .switch i::after{
+    content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;
+    box-shadow:0 2px 6px rgba(10,14,40,.28);transition:transform .38s var(--ease);
+  }
+  .switch input:checked + i{background:var(--grad)}
+  .switch input:checked + i::after{transform:translateX(18px)}
+
+  input[type=range]{
+    -webkit-appearance:none;appearance:none;width:100%;height:22px;background:transparent;cursor:pointer;display:block;
+  }
+  input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:99px;background:linear-gradient(90deg,var(--accent) 0 var(--fill,50%),var(--track) var(--fill,50%) 100%)}
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none;width:20px;height:20px;margin-top:-7px;border-radius:50%;background:#fff;
+    box-shadow:0 3px 10px rgba(20,20,50,.30),inset 0 0 0 1px rgba(0,0,0,.05),0 0 0 4px transparent;transition:box-shadow .25s,transform .25s var(--ease);
+  }
+  input[type=range]:hover::-webkit-slider-thumb{transform:scale(1.08);box-shadow:0 3px 10px rgba(20,20,50,.30),inset 0 0 0 1px rgba(0,0,0,.05),0 0 0 5px var(--accent-soft)}
+  input[type=range]::-moz-range-track{height:6px;border-radius:99px;background:var(--track)}
+  input[type=range]::-moz-range-progress{height:6px;border-radius:99px;background:var(--accent)}
+  input[type=range]::-moz-range-thumb{width:20px;height:20px;border:0;border-radius:50%;background:#fff;box-shadow:0 3px 10px rgba(20,20,50,.3)}
+  .scale-marks{display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:9.5px;color:var(--ink-3);margin-top:2px}
+
+  .papers{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .paper{
+    display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:14px;border:1px solid var(--stroke);
+    background:var(--field);color:var(--ink-2);font-size:12px;font-weight:600;text-align:left;
+    transition:border-color .25s,background .25s,color .25s,transform .25s var(--ease),box-shadow .25s;
+  }
+  .paper:hover{color:var(--ink);transform:translateY(-1px)}
+  .paper:active{transform:scale(.97)}
+  .paper .swatch{width:26px;height:26px;border-radius:8px;flex:none;background-color:#fff;box-shadow:inset 0 0 0 1px rgba(0,0,0,.08)}
+  .paper[data-paper="dots"] .swatch{background-image:radial-gradient(circle,#a2a8ba 1.1px,transparent 1.4px);background-size:6px 6px;background-position:3px 3px}
+  .paper[data-paper="squares"] .swatch{background-image:linear-gradient(#cfd5e2 1px,transparent 1px),linear-gradient(90deg,#cfd5e2 1px,transparent 1px);background-size:6px 6px;background-position:2px 2px}
+  .paper[data-paper="lines"] .swatch{background-image:repeating-linear-gradient(#cfd5e2 0 1px,transparent 1px 6px)}
+  .paper[aria-pressed="true"]{
+    border-color:transparent;color:var(--ink);background:var(--accent-soft);
+    box-shadow:0 0 0 1.5px var(--accent),0 8px 18px -12px var(--accent);
+  }
+
+  /* CTA card */
+  .cta{
+    position:relative;overflow:hidden;border-radius:26px;padding:20px 18px 18px;color:#fff;
+    background:radial-gradient(130% 120% at 0% 0%,#2b2566 0%,#0e1020 56%,#0a1222 100%);
+    border:1px solid rgba(255,255,255,.12);
+    box-shadow:0 34px 64px -32px rgba(46,42,160,.65),inset 0 1px 0 rgba(255,255,255,.16);
+  }
+  .cta::before{
+    content:"";position:absolute;left:-30%;top:-45%;width:160%;height:160%;pointer-events:none;opacity:.75;
+    background:conic-gradient(from 0deg at 50% 50%,transparent 0 38%,rgba(116,102,255,.75) 50%,rgba(58,208,198,.65) 63%,rgba(255,170,130,.5) 71%,transparent 82%);
+    filter:blur(46px);animation:orb 22s linear infinite;will-change:transform;
+  }
+  .cta > *{position:relative}
+  .cta .stats{display:flex;gap:10px;margin-bottom:14px}
+  .cta .stat{flex:1;padding:11px 13px;border-radius:16px;background:rgba(255,255,255,.075);border:1px solid rgba(255,255,255,.10)}
+  .cta .stat span{display:block;font-size:11.5px;letter-spacing:.01em;color:rgba(255,255,255,.62);font-weight:600}
+  .cta .stat strong{display:block;font-family:var(--font-serif);font-weight:400;font-size:31px;line-height:1.1;margin-top:2px;letter-spacing:-.01em}
+  .cta .note{font-size:11px;color:rgba(255,255,255,.55);margin:11px 2px 0;text-align:center}
+  .cta .gen{display:flex;justify-content:space-between;font-size:11.5px;font-weight:600;margin-bottom:7px;color:rgba(255,255,255,.85)}
+  .cta .track{height:5px;border-radius:99px;background:rgba(255,255,255,.16);overflow:hidden;margin-bottom:13px}
+  .cta .track i{display:block;height:100%;width:0;border-radius:99px;background:#fff;transition:width .25s linear}
+  .cta .btn{width:100%}
+  .cta .preview{margin-top:9px;width:100%;padding:9px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.08);color:#fff;font-size:12px;font-weight:600;transition:background .25s}
+  .cta .preview:hover{background:rgba(255,255,255,.16)}
+
+  /* slice panel */
+  .slices-panel{display:flex;flex-direction:column;gap:14px;min-width:0}
+  .slices-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;padding:4px 6px 0;flex-wrap:wrap}
+  .slices-head h2{font-family:var(--font-serif);font-weight:400;font-size:30px;letter-spacing:-.015em;line-height:1;margin:0}
+  .slices-head .count{font-family:var(--font-mono);font-size:11px;color:var(--ink-3);margin-left:8px}
+  .slice-list{display:flex;flex-direction:column;gap:13px}
+  .slice{
+    position:relative;background:var(--glass-2);border:1px solid var(--stroke);border-radius:22px;overflow:hidden;
+    box-shadow:inset 0 1px 0 var(--hi),var(--shadow-sm);
+    transition:opacity .35s var(--ease),transform .35s var(--ease),border-color .3s,box-shadow .3s;
+    animation:cardin .5s var(--ease) both;
+  }
+  @keyframes cardin{from{opacity:0;transform:translateY(10px) scale(.99)}to{opacity:1;transform:none}}
+  .slice:hover{border-color:color-mix(in srgb,var(--accent) 28%,var(--stroke));box-shadow:inset 0 1px 0 var(--hi),0 18px 40px -26px rgba(24,28,60,.5)}
+  .slice.is-off{opacity:.48}
+  .slice.is-off:hover{opacity:.75}
+  .slice.is-stem{
+    background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 8%,var(--glass-2)),var(--glass-2));
+    border-color:color-mix(in srgb,var(--accent) 30%,var(--stroke));
+  }
+  .slice-top{display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap;padding:10px 12px 10px 14px;border-bottom:1px solid var(--stroke)}
+  .check{display:inline-grid;place-items:center;flex:none}
+  .check input{
+    -webkit-appearance:none;appearance:none;width:19px;height:19px;margin:0;border-radius:7px;cursor:pointer;
+    border:1.5px solid color-mix(in srgb,var(--ink-3) 65%,transparent);background:transparent;
+    display:grid;place-items:center;transition:background .25s,border-color .25s,transform .25s var(--ease);
+  }
+  .check input:hover{transform:scale(1.08);border-color:var(--accent)}
+  .check input:checked{background:var(--grad);border-color:transparent}
+  .check input::after{content:"";width:9px;height:5px;border-left:2px solid #fff;border-bottom:2px solid #fff;transform:rotate(-45deg) translate(0,-1px) scale(0);transition:transform .25s var(--ease)}
+  .check input:checked::after{transform:rotate(-45deg) translate(0,-1px) scale(1)}
+  .slice-id{display:flex;align-items:center;gap:8px;flex:1 1 auto;min-width:0;flex-wrap:wrap}
+  .badge{
+    font-family:var(--font-mono);font-weight:600;font-size:11.5px;padding:4px 10px;border-radius:999px;white-space:nowrap;
+    color:var(--accent);background:var(--accent-soft);border:1px solid color-mix(in srgb,var(--accent) 18%,transparent);
+  }
+  .slice.is-stem .badge{background:var(--grad);color:#fff;border-color:transparent}
+  .meta{font-family:var(--font-mono);font-size:10.5px;color:var(--ink-3)}
+  .room{font-family:var(--font-mono);font-size:10.5px;color:var(--ink-2)}
+  .tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+  .stepper{
+    display:inline-flex;align-items:center;height:26px;border-radius:999px;border:1px solid var(--stroke);
+    background:var(--field);overflow:hidden;
+  }
+  .stepper button{
+    height:100%;padding:0 8px;border:0;background:transparent;color:var(--ink-2);font-size:12px;font-weight:700;
+    line-height:1;transition:background .2s,color .2s;
+  }
+  .stepper button:hover{background:var(--accent-soft);color:var(--accent)}
+  .stepper input{
+    width:26px;height:100%;border:0;background:transparent;text-align:center;color:var(--ink);
+    font-family:var(--font-mono);font-size:11.5px;font-weight:600;padding:0;-moz-appearance:textfield;
+  }
+  .stepper input:focus{outline:none;background:var(--accent-soft)}
+  .stepper.nudge button{font-family:var(--font-mono);font-size:10px;font-weight:600;padding:0 7px;letter-spacing:-.02em;color:var(--ink-3)}
+  .stepper.nudge button:hover{color:var(--ink)}
+  .tbtn{
+    height:26px;padding:0 10px;border-radius:999px;border:1px solid var(--stroke);background:transparent;
+    color:var(--ink-2);font-size:11px;font-weight:700;letter-spacing:-.01em;transition:background .2s,color .2s,border-color .2s,transform .2s;
+  }
+  .tbtn:hover{background:var(--accent-soft);color:var(--accent);border-color:color-mix(in srgb,var(--accent) 25%,transparent)}
+  .tbtn:active{transform:scale(.95)}
+  .tbtn.danger{padding:0 9px;color:var(--ink-3)}
+  .tbtn.danger:hover{background:rgba(221,47,75,.1);color:var(--err);border-color:rgba(221,47,75,.25)}
+  .refs{
+    display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:8px 14px;font-size:11px;color:var(--ink-2);
+    background:color-mix(in srgb,var(--warm) 9%,transparent);border-bottom:1px solid var(--stroke);
+  }
+  .refs .chip{
+    display:inline-flex;align-items:center;gap:4px;padding:2px 4px 2px 9px;border-radius:999px;font-family:var(--font-mono);
+    font-size:10.5px;font-weight:600;color:var(--ink);background:var(--glass-2);border:1px solid var(--stroke);
+  }
+  .refs .chip button{border:0;background:transparent;color:var(--ink-3);font-size:13px;line-height:1;padding:0 4px;border-radius:50%}
+  .refs .chip button:hover{color:var(--err)}
+  .crop{
+    position:relative;margin:11px;border-radius:15px;overflow:hidden;background:#fff;border:1px solid var(--stroke);
+    user-select:none;-webkit-user-select:none;touch-action:pan-y;
+  }
+  .crop-img{display:block;width:100%;height:auto;pointer-events:none;background:#fff}
+  .crop-box{
+    position:absolute;box-sizing:border-box;border:1.6px solid var(--accent);cursor:crosshair;
+    box-shadow:0 0 0 9999px rgba(10,12,24,.36);
+  }
+  [data-theme="dark"] .crop-box{box-shadow:0 0 0 9999px rgba(0,0,0,.55)}
+  .crop-box .h{position:absolute;touch-action:none}
+  .crop-box .h::after{
+    content:"";position:absolute;
+    background:var(--accent);border-radius:99px;box-shadow:0 0 0 2px #fff,0 3px 8px rgba(0,0,0,.3);
+  }
+  .crop-box .h-t{left:14px;right:14px;top:-11px;height:11px;cursor:ns-resize}
+  .crop-box .h-b{left:14px;right:14px;bottom:-11px;height:11px;cursor:ns-resize}
+  .crop-box .h-l{top:14px;bottom:14px;left:-11px;width:11px;cursor:ew-resize}
+  .crop-box .h-r{top:14px;bottom:14px;right:-11px;width:11px;cursor:ew-resize}
+  .crop-box .h-t::after{left:50%;bottom:-1px;width:38px;height:5px;transform:translateX(-50%)}
+  .crop-box .h-b::after{left:50%;top:-1px;width:38px;height:5px;transform:translateX(-50%)}
+  .crop-box .h-l::after{right:-1px;top:50%;width:5px;height:38px;transform:translateY(-50%)}
+  .crop-box .h-r::after{left:-1px;top:50%;width:5px;height:38px;transform:translateY(-50%)}
+  .slices-tip{margin:6px 0 0;font-size:11.5px;color:var(--ink-3)}
+  .empty{padding:52px 24px;text-align:center;border-radius:24px}
+  .empty .drop-orb{width:48px;height:48px;margin-bottom:14px}
+  .empty .drop-orb svg{width:20px;height:20px}
+  .empty b{display:block;font-family:var(--font-serif);font-weight:400;font-size:23px;margin-bottom:5px}
+  .empty p{margin:0 auto;max-width:360px;font-size:12.5px;color:var(--ink-2)}
+
+  /* ---------- modals ---------- */
+  .modal{
+    position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;padding:16px;
+    background:rgba(6,8,16,.5);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+    animation:fadein .25s ease;
+  }
+  @keyframes fadein{from{opacity:0}to{opacity:1}}
+  .modal-card{
+    width:min(820px,100%);max-height:90svh;display:flex;flex-direction:column;overflow:hidden;border-radius:28px;
+    background:var(--glass-2);border:1px solid var(--stroke);
+    -webkit-backdrop-filter:blur(30px) saturate(165%);backdrop-filter:blur(30px) saturate(165%);
+    box-shadow:inset 0 1px 0 var(--hi),0 50px 110px -40px rgba(0,0,0,.65);
+    animation:pop .38s var(--ease);
+  }
+  @keyframes pop{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}
+  .modal-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding:18px 18px 14px 22px;border-bottom:1px solid var(--stroke)}
+  .modal-head h3{font-family:var(--font-serif);font-weight:400;font-size:26px;letter-spacing:-.01em;line-height:1.1;margin:0}
+  .modal-head p{margin:4px 0 0;font-size:12px;color:var(--ink-2)}
+  .modal-body{padding:16px 18px;overflow:auto;flex:1;min-height:0}
+  .modal-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px 14px 20px;border-top:1px solid var(--stroke);flex-wrap:wrap}
+  .split-stage{
+    position:relative;display:block;margin:0 auto;width:fit-content;max-width:100%;border-radius:16px;overflow:hidden;
+    background:#fff;border:1px solid var(--stroke);cursor:crosshair;touch-action:none;user-select:none;-webkit-user-select:none;
+    box-shadow:0 14px 36px -22px rgba(20,24,50,.4);
+  }
+  .split-stage img{display:block;max-width:100%;max-height:52svh;width:auto;height:auto;pointer-events:none}
+  .split-line{
+    position:absolute;left:0;right:0;height:0;border-top:2px dashed #ff5c7a;pointer-events:none;
+    box-shadow:0 0 0 1px rgba(255,255,255,.65);transform:translateY(-1px);
+  }
+  .split-line::before,.split-line::after{
+    content:"";position:absolute;top:50%;width:12px;height:12px;border-radius:50%;background:#ff5c7a;
+    transform:translateY(-50%);box-shadow:0 2px 6px rgba(255,92,122,.5);
+  }
+  .split-line::before{left:-1px}.split-line::after{right:-1px}
+  .split-line span{
+    position:absolute;right:20px;top:-11px;padding:2px 9px;border-radius:999px;background:#ff5c7a;color:#fff;
+    font-family:var(--font-mono);font-size:10px;font-weight:600;white-space:nowrap;box-shadow:0 4px 10px rgba(255,92,122,.4);
+  }
+  .ref-item{
+    display:flex;align-items:flex-start;gap:12px;padding:10px;border-radius:16px;border:1px solid var(--stroke);
+    background:var(--field);cursor:pointer;transition:border-color .25s,background .25s,transform .25s var(--ease);
+    margin-bottom:8px;
+  }
+  .ref-item:hover{transform:translateY(-1px);border-color:color-mix(in srgb,var(--accent) 30%,var(--stroke))}
+  .ref-item:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
+  .ref-item input{
+    -webkit-appearance:none;appearance:none;width:19px;height:19px;margin:2px 0 0;border-radius:7px;flex:none;
+    border:1.5px solid color-mix(in srgb,var(--ink-3) 65%,transparent);display:grid;place-items:center;transition:background .25s,border-color .25s;
+  }
+  .ref-item input:checked{background:var(--grad);border-color:transparent}
+  .ref-item input::after{content:"";width:9px;height:5px;border-left:2px solid #fff;border-bottom:2px solid #fff;transform:rotate(-45deg) translate(0,-1px) scale(0);transition:transform .25s var(--ease)}
+  .ref-item input:checked::after{transform:rotate(-45deg) translate(0,-1px) scale(1)}
+  .ref-item .info{flex:1;min-width:0}
+  .ref-item .info .top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:7px}
+  .ref-item .info small{font-size:11px;color:var(--ink-3)}
+  .ref-item .frame{display:inline-block;max-width:100%;background:#fff;border:1px solid var(--stroke);border-radius:10px;padding:5px}
+  .ref-item .frame img{display:block;max-height:104px;max-width:100%;width:auto;height:auto}
+
+  /* ---------- toasts ---------- */
+  .toasts{position:fixed;right:16px;bottom:16px;z-index:100;display:flex;flex-direction:column;gap:8px;align-items:flex-end;pointer-events:none}
+  .toast{
+    pointer-events:auto;max-width:min(360px,calc(100vw - 32px));padding:11px 16px;border-radius:16px;font-size:12.5px;font-weight:600;line-height:1.4;
+    color:#fff;background:rgba(15,17,28,.92);border:1px solid rgba(255,255,255,.12);
+    box-shadow:0 20px 44px -18px rgba(0,0,0,.55);backdrop-filter:blur(14px);
+    opacity:0;transform:translateY(10px) scale(.97);transition:opacity .35s var(--ease),transform .35s var(--ease);
+  }
+  .toast.in{opacity:1;transform:none}
+  .toast.ok{background:linear-gradient(120deg,rgba(12,122,88,.95),rgba(8,96,100,.95))}
+  .toast.err{background:linear-gradient(120deg,rgba(190,36,66,.95),rgba(150,28,80,.95))}
+
+  footer.site{margin-top:auto;padding:26px 20px 34px;text-align:center;font-size:11.5px;color:var(--ink-3)}
+  footer.site b{font-weight:600;color:var(--ink-2)}
+
+  @media (max-width:980px){
+    .workspace{grid-template-columns:1fr}
+    .controls{position:static;max-height:none;overflow:visible}
+    .top-right .pill{display:none}
+  }
+  @media (max-width:560px){
+    .topbar{padding:10px 10px 4px}
+    .brand b{font-size:20px}
+    .hero{padding-bottom:44px}
+    .drop{padding:28px 16px 24px;border-radius:28px}
+    .file-info b{max-width:52vw}
+    .tools{width:100%;justify-content:flex-start}
+    .slice-id{flex:1 1 100%}
+    .slices-head h2{font-size:26px}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important;scroll-behavior:auto!important}
+  }
+</style>
+</head>
+<body>
+<div class="fluid" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+<div class="grain" aria-hidden="true"></div>
+
+<header class="topbar">
+  <div class="topbar-inner glass">
+    <a class="brand" href="#" onclick="return false" aria-label="Spacerr">
+      <span class="orb" aria-hidden="true"></span>
+      <b>Spacerr</b>
+      <small>pdf</small>
+    </a>
+    <div class="top-right">
+      <span class="pill"><span class="dot"></span>Runs on your device</span>
+      <button id="themeToggle" class="icon-btn" type="button" aria-label="Toggle colour theme">
+        <svg class="ic-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+        <svg class="ic-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2 12h2.5M19.5 12H22M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <!-- HERO -->
+  <section id="heroSection" class="hero">
+    <span class="kicker"><i></i>Worksheet studio</span>
+    <h1>Slice. Space. <em>Solve.</em></h1>
+    <p class="lead">Drop in a past paper, textbook page or screenshot. Spacerr finds every question and part, keeps diagrams whole, and lays out an A4 sheet that is ready to print, with room to think.</p>
+
+    <div id="dropZone" class="drop glass" role="button" tabindex="0" aria-label="Upload a pdf or image">
+      <input id="fileInput" type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp,image/gif,image/bmp" hidden>
+      <div class="drop-orb" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0L7 9m5-5l5 5M4 17v1.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V17"/></svg>
+      </div>
+      <h2>Drop a pdf or screenshot</h2>
+      <p class="sub">or press ⌘V / Ctrl+V to paste from your clipboard</p>
+      <div class="row">
+        <button id="chooseBtn" class="btn btn-primary" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0l-4-4m4 4l4-4M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/></svg>
+          Choose file
+        </button>
+        <button id="pasteBtn" class="btn btn-ghost" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="3" width="8" height="4" rx="1.5"/><path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/></svg>
+          Paste
+        </button>
+      </div>
+      <p class="hint">pdf, png, jpg or webp. Files never leave your device</p>
+    </div>
+
+    <div class="features">
+      <span>Private by design</span>
+      <span>Smart question split</span>
+      <span>Spaced A4 sheets</span>
+    </div>
+  </section>
+
+  <!-- STUDIO -->
+  <section id="studioSection" class="studio" hidden>
+    <div class="filebar glass">
+      <div class="file-info">
+        <span id="fileBadge" class="file-badge" data-kind="pdf">pdf</span>
+        <div style="min-width:0">
+          <b id="fileName">worksheet.pdf</b>
+          <small id="fileMeta">Loading…</small>
+        </div>
+      </div>
+      <div class="row-gap">
+        <button id="changeFileBtn" class="btn btn-ghost btn-sm" type="button">Change file</button>
+      </div>
+    </div>
+
+    <div id="scanBanner" class="scan glass" hidden>
+      <span class="ring" aria-hidden="true"></span>
+      <div class="body">
+        <div class="line"><span id="scanText">Reading document…</span><span id="scanPct">0%</span></div>
+        <div class="track"><i id="scanBar"></i></div>
+      </div>
+    </div>
+
+    <div class="workspace">
+      <aside class="controls">
+        <div class="panel glass">
+          <h3 class="eyebrow"><b>01</b> Question splitting</h3>
+          <div id="pageRangeField">
+            <label class="field-label" for="pageRangeInput">Pages to scan</label>
+            <div class="row-gap">
+              <input id="pageRangeInput" class="input mono" type="text" value="all" placeholder="all or 1 to 4" autocomplete="off" spellcheck="false">
+              <button id="rescanBtn" class="btn btn-ghost btn-sm" type="button">Scan</button>
+            </div>
+            <p class="hint">For example <code>all</code> or <code>1 to 4</code>.</p>
+          </div>
+          <div class="divider"></div>
+          <div class="toggle-row">
+            <div><b>Split subparts</b><small>Separate (a), (b), (c) into their own slices</small></div>
+            <label class="switch"><input id="splitSubpartsToggle" type="checkbox" checked aria-label="Split subparts"><i></i></label>
+          </div>
+          <div class="divider"></div>
+          <div class="field-label"><label for="defaultMarksInput">Default marks</label></div>
+          <input id="defaultMarksInput" class="input" type="number" min="1" max="25" value="3" style="width:84px" aria-label="Default marks">
+          <p class="hint">Used when a question shows no mark number.</p>
+        </div>
+
+        <div class="panel glass">
+          <h3 class="eyebrow"><b>02</b> Space and paper</h3>
+          <div class="field-label">
+            <label for="mmSlider">Room per mark</label>
+            <output id="mmValue">22 mm</output>
+          </div>
+          <input id="mmSlider" type="range" min="10" max="45" step="1" value="22" aria-label="Millimetres of working space per mark">
+          <div class="scale-marks"><span>compact</span><span>standard</span><span>generous</span></div>
+          <div class="divider"></div>
+          <div class="field-label"><span>Writing paper</span></div>
+          <div id="paperGroup" class="papers" role="group" aria-label="Writing paper style">
+            <button class="paper" type="button" data-paper="dots" aria-pressed="true"><span class="swatch"></span>Dotted grid</button>
+            <button class="paper" type="button" data-paper="squares" aria-pressed="false"><span class="swatch"></span>5 mm squares</button>
+            <button class="paper" type="button" data-paper="lines" aria-pressed="false"><span class="swatch"></span>Ruled lines</button>
+            <button class="paper" type="button" data-paper="blank" aria-pressed="false"><span class="swatch"></span>Plain white</button>
+          </div>
+        </div>
+
+        <div class="cta">
+          <div class="stats">
+            <div class="stat"><span>Slices</span><strong id="sumCount">0</strong></div>
+            <div class="stat"><span>Marks</span><strong id="sumMarks">0</strong></div>
+          </div>
+          <div id="genWrap" hidden>
+            <div class="gen"><span id="genLabel">Building pages…</span><span id="genPct">0%</span></div>
+            <div class="track"><i id="genBar"></i></div>
+          </div>
+          <button id="genBtn" class="btn btn-white" type="button" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5M4 19.5V21h16v-1.5"/></svg>
+            Download spaced pdf
+          </button>
+          <button id="previewBtn" class="preview" type="button" hidden>Open pdf in a new tab</button>
+          <p class="note">A4, crisp crops, your paper style</p>
+        </div>
+      </aside>
+
+      <section class="slices-panel">
+        <div class="slices-head">
+          <div>
+            <h2>Question slices<span id="slicesCount" class="count"></span></h2>
+            <p class="slices-tip">Click a question to split it. Drag the edges to crop.</p>
+          </div>
+          <button id="selectAllBtn" class="btn btn-ghost btn-sm" type="button">Deselect all</button>
+        </div>
+        <div id="sliceList" class="slice-list"></div>
+        <div id="emptyState" class="empty card" hidden>
+          <div class="drop-orb" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></div>
+          <b>No questions found</b>
+          <p>Check the page range, or load a clearer pdf or screenshot. You can also adjust how the page is split in the panel.</p>
+        </div>
+      </section>
+    </div>
+  </section>
+</main>
+
+<footer class="site">Spacerr. Slice, space, solve. &nbsp;&nbsp; <b>Made by Mayukhjit Chakraborty</b></footer>
+
+<div id="toastWrap" class="toasts" aria-live="polite"></div>
+
+<!-- engines -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  /* ============================================================
+     Helpers
+     ============================================================ */
+  const $ = (id) => document.getElementById(id);
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+  const uid = () => 's' + (state.seq = (state.seq || 0) + 1).toString(36) + Math.random().toString(36).slice(2, 6);
+  const esc = (str) => String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+  if (window.pdfjsLib) {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  }
+
+  const els = {};
+  [
+    'themeToggle', 'heroSection', 'dropZone', 'fileInput', 'chooseBtn', 'pasteBtn',
+    'studioSection', 'fileBadge', 'fileName', 'fileMeta', 'changeFileBtn',
+    'scanBanner', 'scanText', 'scanPct', 'scanBar',
+    'pageRangeField', 'pageRangeInput', 'rescanBtn', 'splitSubpartsToggle', 'defaultMarksInput',
+    'mmSlider', 'mmValue', 'paperGroup',
+    'sumCount', 'sumMarks', 'genBtn', 'genWrap', 'genLabel', 'genPct', 'genBar', 'previewBtn',
+    'slicesCount', 'selectAllBtn', 'sliceList', 'emptyState', 'toastWrap'
+  ].forEach((id) => { els[id] = $(id); });
+
+  const state = {
+    sourceType: 'pdf',
+    fileName: 'worksheet.pdf',
+    pdfDoc: null,
+    totalPages: 0,
+    splitSubparts: true,
+    defaultMarks: 3,
+    mmPerMark: 22,
+    minSpaceMm: 25,
+    maxSpaceMm: 240,
+    gridStyle: 'dots',
+    pages: new Map(),      // pageNum -> { canvas, width, height, scale, ink }
+    lines: new Map(),      // pageNum -> raw text lines
+    thumbs: new Map(),     // thumb cache
+    slices: [],
+    scanToken: 0,
+    seq: 0,
+    ocrWorker: null,
+    ocrCtx: null,
+    lastUrl: null,
+    generating: false
+  };
+
+  /* ============================================================
+     Theme, toasts, banners
+     ============================================================ */
+  function applyTheme(t) {
+    document.documentElement.dataset.theme = t;
+    try { localStorage.setItem('spacerr-theme', t); } catch (e) { /* ignore */ }
+    els.themeToggle.setAttribute('aria-label', t === 'dark' ? 'Switch to light theme' : 'Switch to dark theme');
+  }
+  els.themeToggle.addEventListener('click', () => {
+    applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+  });
+  applyTheme(document.documentElement.dataset.theme || 'light');
+
+  function toast(msg, kind) {
+    const el = document.createElement('div');
+    el.className = 'toast' + (kind ? ' ' + kind : '');
+    el.textContent = msg;
+    els.toastWrap.appendChild(el);
+    requestAnimationFrame(() => el.classList.add('in'));
+    setTimeout(() => { el.classList.remove('in'); setTimeout(() => el.remove(), 380); }, 4000);
+  }
+
+  function scanUI(show, text, pct) {
+    els.scanBanner.hidden = !show;
+    if (!show) return;
+    if (text) els.scanText.textContent = text;
+    if (typeof pct === 'number') {
+      const p = clamp(pct, 0, 100);
+      els.scanPct.textContent = Math.round(p) + '%';
+      els.scanBar.style.width = p + '%';
+    }
+  }
+
+  function setGen(label, pct) {
+    if (label) els.genLabel.textContent = label;
+    const p = clamp(pct, 0, 100);
+    els.genPct.textContent = Math.round(p) + '%';
+    els.genBar.style.width = p + '%';
+  }
+
+  function winAnsi(s) {
+    const out = String(s)
+      .replace(/[\u2013\u2014\u2212]/g, '-')
+      .replace(/[\u201C\u201D]/g, '"')
+      .replace(/[\u2018\u2019]/g, "'")
+      .replace(/\u2026/g, '...')
+      .replace(/[^\x20-\x7E\xA0-\xFF]/g, '')
+      .trim();
+    return out || ' ';
+  }
+
+  /* ============================================================
+     Page rendering, ink profile, text extraction
+     ============================================================ */
+  async function ensurePage(pageNum) {
+    if (state.pages.has(pageNum)) return state.pages.get(pageNum);
+    if (state.sourceType !== 'pdf' || !state.pdfDoc) throw new Error('No document loaded.');
+    const page = await state.pdfDoc.getPage(pageNum);
+    const base = page.getViewport({ scale: 1 });
+    // High enough for crisp crops, capped so memory stays small.
+    const scale = clamp(1600 / base.width, 1.4, 2.5);
+    const viewport = page.getViewport({ scale });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.floor(viewport.width);
+    canvas.height = Math.floor(viewport.height);
+    const ctx = canvas.getContext('2d', { alpha: false });
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvasContext: ctx, viewport }).promise;
+    const entry = { canvas, width: canvas.width, height: canvas.height, scale, ink: null };
+    state.pages.set(pageNum, entry);
+    return entry;
+  }
+
+  // One pass per page: how many dark pixels sit on each row.
+  // All snapping after that is O(1) lookups instead of repeated getImageData.
+  function inkProfile(entry) {
+    if (entry.ink) return entry.ink;
+    const { canvas, width: w, height: h } = entry;
+    const data = canvas.getContext('2d').getImageData(0, 0, w, h).data;
+    const ink = new Uint16Array(h);
+    for (let y = 0; y < h; y++) {
+      let count = 0;
+      const row = y * w * 4;
+      for (let x = 0; x < w; x += 2) {
+        const i = row + x * 4;
+        if (data[i] < 224 || data[i + 1] < 224 || data[i + 2] < 224) count++;
+      }
+      ink[y] = count;
+    }
+    entry.ink = ink;
+    return ink;
+  }
+
+  function snapY(pageNum, target, minY, maxY, prefer, band) {
+    const entry = state.pages.get(pageNum);
+    if (!entry) return Math.round(target);
+    const ink = inkProfile(entry);
+    const h = entry.height;
+    band = band == null ? 2 : band;
+    minY = clamp(Math.floor(minY), 0, h);
+    maxY = clamp(Math.ceil(maxY), 0, h);
+    target = clamp(Math.round(target), minY, maxY);
+    const clean = (y) => {
+      for (let d = -band; d <= band; d++) {
+        const yy = y + d;
+        if (yy >= 0 && yy < h && ink[yy] > 0) return false;
+      }
+      return true;
+    };
+    if (clean(target)) return target;
+    const maxD = Math.max(target - minY, maxY - target);
+    for (let d = 1; d <= maxD; d++) {
+      const cands = prefer === 'up' ? [target - d] : prefer === 'down' ? [target + d] : [target - d, target + d];
+      for (let k = 0; k < cands.length; k++) {
+        const y = cands[k];
+        if (y >= minY && y <= maxY && clean(y)) return y;
+      }
+    }
+    return target;
+  }
+
+  // Look for pictures or diagrams below a block of text: rows with ink but no text lines.
+  function inkSpanBelow(entry, startY, limitY, gapScale) {
+    const ink = inkProfile(entry);
+    const h = entry.height;
+    const start = clamp(Math.floor(startY), 0, h);
+    const limit = clamp(Math.floor(limitY), start, h);
+    if (limit <= start) return -1;
+    const gapMax = Math.max(24, Math.round(h * (gapScale || 0.035)));
+    let found = -1;
+    const probeEnd = Math.min(limit, start + gapMax);
+    for (let y = start; y < probeEnd; y++) {
+      if (ink[y] > 0) { found = y; break; }
+    }
+    if (found < 0) return -1;
+    let last = found;
+    for (let y = found; y < limit; y++) if (ink[y] > 0) last = y;
+    return last;
+  }
+
+  // Trim empty margins around a slice, so the crop holds no unused white space.
+  function autoCrop(entry, topY, bottomY) {
+    const w = entry.width, h = entry.height;
+    const y0 = clamp(Math.floor(topY), 0, h - 1);
+    const y1 = clamp(Math.ceil(bottomY), y0 + 1, h);
+    const bh = y1 - y0;
+    let data;
+    try { data = entry.canvas.getContext('2d').getImageData(0, y0, w, bh).data; } catch (e) { return { topY, bottomY, x0: 0, x1: w }; }
+    const col = new Uint16Array(w);
+    let firstRow = -1, lastRow = -1;
+    for (let y = 0; y < bh; y++) {
+      let rowInk = 0;
+      const off = y * w * 4;
+      for (let x = 0; x < w; x++) {
+        const i = off + x * 4;
+        if (data[i] < 224 || data[i + 1] < 224 || data[i + 2] < 224) { col[x]++; rowInk++; }
+      }
+      if (rowInk > 1) { if (firstRow < 0) firstRow = y; lastRow = y; }
+    }
+    if (firstRow < 0) return { topY, bottomY, x0: 0, x1: w };
+    let minX = -1, maxX = -1;
+    for (let x = 0; x < w; x++) if (col[x] > 1) { if (minX < 0) minX = x; maxX = x; }
+    if (minX < 0) return { topY, bottomY, x0: 0, x1: w };
+    const padV = Math.max(6, Math.round(h * 0.0035));
+    const padX = Math.max(10, Math.round(w * 0.007));
+    const nt = clamp(y0 + firstRow - padV, topY, bottomY - 8);
+    const nb = clamp(y0 + lastRow + 1 + padV, nt + 8, bottomY);
+    return {
+      topY: nt, bottomY: nb,
+      x0: Math.max(0, minX - padX), x1: Math.min(w, maxX + 1 + padX)
+    };
+  }
+
+  async function extractPdfLines(pageNum, entry) {
+    const page = await state.pdfDoc.getPage(pageNum);
+    const scale = entry.scale;
+    const viewport = page.getViewport({ scale });
+    const tc = await page.getTextContent();
+    const items = [];
+    for (const it of tc.items) {
+      if (!it.str || !it.str.trim()) continue;
+      const tr = it.transform || [1, 0, 0, 1, 0, 0];
+      const fh = (Math.abs(tr[3]) || Math.abs(tr[0]) || it.height || 10) * scale;
+      const x = tr[4] * scale;
+      const yBottom = tr[5] * scale;
+      items.push({
+        str: it.str,
+        x,
+        w: (it.width || 0) * scale,
+        top: viewport.height - yBottom - fh,
+        bottom: viewport.height - yBottom + fh * 0.25,
+        h: fh
+      });
+    }
+    if (items.length < 2) return [];
+    items.sort((a, b) => (a.top - b.top) || (a.x - b.x));
+    const lines = [];
+    for (const it of items) {
+      // Attach to a row that overlaps vertically (robust to mixed font sizes).
+      let row = null;
+      for (let i = lines.length - 1; i >= 0 && i >= lines.length - 4; i--) {
+        const ln = lines[i];
+        const overlap = Math.min(ln.bottomY, it.bottom) - Math.max(ln.topY, it.top);
+        if (overlap > 0.35 * Math.max(it.h, ln.h)) { row = ln; break; }
+      }
+      if (row) {
+        row.parts.push({ x: it.x, w: it.w, str: it.str });
+        row.minX = Math.min(row.minX, it.x);
+        row.maxX = Math.max(row.maxX, it.x + it.w);
+        row.topY = Math.min(row.topY, it.top);
+        row.bottomY = Math.max(row.bottomY, it.bottom);
+        row.h = Math.max(row.h, it.h);
+      } else {
+        lines.push({
+          parts: [{ x: it.x, w: it.w, str: it.str }],
+          minX: it.x, maxX: it.x + it.w,
+          topY: it.top, bottomY: it.bottom, h: it.h
+        });
+      }
+    }
+    return lines
+      .sort((a, b) => (a.topY - b.topY) || (a.minX - b.minX))
+      .map((ln) => {
+        ln.parts.sort((a, b) => a.x - b.x);
+        let text = '';
+        let end = null;
+        for (const p of ln.parts) {
+          if (end != null && p.x - end > ln.h * 0.28) text += ' ';
+          text += p.str;
+          end = p.x + p.w;
+        }
+        return {
+          text: text.replace(/\s+/g, ' ').trim(),
+          minX: ln.minX, maxX: ln.maxX, topY: ln.topY, bottomY: ln.bottomY
+        };
+      })
+      .filter((l) => l.text);
+  }
+
+  // Reading order: top to bottom, then left to right. Merge fragments on the same row.
+  function orderRows(lines) {
+    lines.sort((a, b) => (a.topY - b.topY) || (a.minX - b.minX));
+    const out = [];
+    for (const l of lines) {
+      const last = out[out.length - 1];
+      const h = Math.max(8, l.bottomY - l.topY);
+      if (last) {
+        const lh = Math.max(8, last.bottomY - last.topY);
+        const overlap = Math.min(last.bottomY, l.bottomY) - Math.max(last.topY, l.topY);
+        if (overlap > 0.45 * Math.min(h, lh)) {
+          const gap = l.minX - last.maxX;
+          last.text += (gap > Math.min(h, lh) * 0.35 ? ' ' : '') + l.text;
+          last.minX = Math.min(last.minX, l.minX);
+          last.maxX = Math.max(last.maxX, l.maxX);
+          last.topY = Math.min(last.topY, l.topY);
+          last.bottomY = Math.max(last.bottomY, l.bottomY);
+          continue;
+        }
+      }
+      out.push({ text: l.text, minX: l.minX, maxX: l.maxX, topY: l.topY, bottomY: l.bottomY });
+    }
+    return out;
+  }
+
+  async function ocrLines(pageNum, entry) {
+    if (!window.Tesseract) throw new Error('Text recognition engine did not load.');
+    scanUI(true, state.ocrWorker ? 'Reading page ' + pageNum + '…' : 'Loading text recognition engine…', 6);
+    if (!state.ocrWorker) {
+      state.ocrWorker = await Tesseract.createWorker('eng', 1, {
+        logger: (m) => {
+          if (!state.ocrCtx) return;
+          if (m.status === 'recognizing text') {
+            scanUI(true, 'Reading page ' + state.ocrCtx.pageNum + '…', state.ocrCtx.base + m.progress * 80);
+          } else if (m.status && m.status.indexOf('loading') === 0) {
+            scanUI(true, 'Loading text recognition engine…', 4);
+          }
+        }
+      });
+    }
+    // Upscale and clean the page: bigger, higher-contrast text gives much better OCR.
+    const src = entry.canvas;
+    const targetW = 2000;
+    const k = targetW / src.width;
+    const c = document.createElement('canvas');
+    c.width = targetW;
+    c.height = Math.max(1, Math.round(entry.height * k));
+    const cx = c.getContext('2d', { willReadFrequently: true });
+    cx.fillStyle = '#ffffff';
+    cx.fillRect(0, 0, c.width, c.height);
+    cx.imageSmoothingEnabled = true;
+    cx.imageSmoothingQuality = 'high';
+    cx.drawImage(src, 0, 0, c.width, c.height);
+    try {
+      const img = cx.getImageData(0, 0, c.width, c.height);
+      const d = img.data;
+      for (let i = 0; i < d.length; i += 4) {
+        let g = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114;
+        g = (g - 128) * 1.45 + 152;
+        g = g < 0 ? 0 : g > 255 ? 255 : g;
+        d[i] = d[i + 1] = d[i + 2] = g;
+      }
+      cx.putImageData(img, 0, 0);
+    } catch (e) { /* keep the plain copy */ }
+
+    state.ocrCtx = { pageNum, base: 0 };
+    try {
+      const res = await state.ocrWorker.recognize(c, {}, { blocks: true, text: true });
+      const data = res && res.data ? res.data : {};
+      let raw = [];
+      if (Array.isArray(data.lines) && data.lines.length) raw = data.lines;
+      else if (Array.isArray(data.blocks)) {
+        for (const b of data.blocks) for (const p of (b.paragraphs || [])) for (const l of (p.lines || [])) raw.push(l);
+      }
+      const back = entry.width / c.width;
+      const lines = raw
+        .filter((l) => l && l.text && l.text.trim() && l.bbox && (l.confidence == null || l.confidence >= 25))
+        .map((l) => ({
+          text: l.text.replace(/\s+/g, ' ').trim(),
+          minX: l.bbox.x0 * back, maxX: l.bbox.x1 * back,
+          topY: l.bbox.y0 * back, bottomY: l.bbox.y1 * back
+        }));
+      return orderRows(lines);
+    } finally {
+      state.ocrCtx = null;
+    }
+  }
+
+  async function getPageLines(pageNum) {
+    if (state.lines.has(pageNum)) return state.lines.get(pageNum);
+    const entry = await ensurePage(pageNum);
+    let lines = [];
+    if (state.sourceType === 'pdf' && state.pdfDoc) {
+      try { lines = await extractPdfLines(pageNum, entry); } catch (e) { lines = []; }
+    }
+    // No text layer, or only a few stray characters (a scanned page): read it with OCR.
+    const chars = lines.reduce((n, l) => n + l.text.length, 0);
+    if (lines.length < 2 || chars < 30) {
+      try {
+        const ocr = await ocrLines(pageNum, entry);
+        if (ocr.length > lines.length) lines = ocr;
+      } catch (err) {
+        console.warn('OCR failed', err);
+        toast('Text recognition is not available right now. The page is kept as one slice.', 'info');
+      }
+    }
+    state.lines.set(pageNum, lines);
+    return lines;
+  }
+
+  /* ============================================================
+     Parsing: chrome filter, anchors, marks, slices
+     ============================================================ */
+  function isChrome(line, W, H) {
+    const t = line.text.replace(/\s+/g, ' ').trim();
+    if (!t) return true;
+    if (/^(pmt|physicsandmathstutor|mathsmadeeasy|save my exams)\b/i.test(t)) return true;
+    if (/^this paper contains \d+ questions/i.test(t)) return true;
+    if (/^end of (paper|examination|question paper)/i.test(t)) return true;
+    if (/^turn over\b/i.test(t) && t.length < 24) return true;
+    if (/do not write/i.test(t) || /\bblank page\b/i.test(t)) return true;
+    if (/^©/.test(t) || /\bcopyright\b/i.test(t)) return true;
+    if (/^www\./i.test(t) || /^https?:\/\//i.test(t)) return true;
+    if (/^page\s+\d+(\s*(of|\/)\s*\d+)?$/i.test(t)) return true;
+    if (line.topY < H * 0.045 && t.length < 70) return true;
+    if (line.bottomY > H * 0.962 && t.length < 90) return true;
+    if (line.bottomY > H * 0.93 && /^\d{1,3}$/.test(t)) return true;
+    return false;
+  }
+
+  function classifyAnchor(line, W) {
+    const raw = line.text.trim();
+    if (!raw) return null;
+    // strip leading OCR specks
+    const t = raw.replace(/^[\s|!¡'"`.,:;~]+/, '');
+    if (!t) return null;
+
+    // Marks tags and measurements are never question numbers.
+    if (/^[\[\(|]?\s*\d{1,2}\s*(?:marks?)?\s*[\]\)|]?$/i.test(t)) return null;
+    const um = t.match(/^\d{1,2}(?:\.\d+)?\s*([A-Za-z°%£$]+)\b/);
+    if (um) {
+      const u = um[1].toLowerCase();
+      if (['marks', 'mark', 'cm', 'mm', 'km', 'kg', 'ms', 'hz'].indexOf(u) !== -1 || (u.length === 1 && t.length <= 5)) return null;
+    }
+    if (/^\d+\.\d/.test(t) || /^\d{4}\b/.test(t)) return null;
+
+    // Parts like (a), (b) may sit a little further in than question numbers.
+    if (line.minX <= W * 0.44) {
+      const sub = t.match(/^(?:\(\s*([a-h])\s*\)|([a-h])\s*\))(?:\s+|$|\.(?:\s|$))/i);
+      if (sub) {
+        const letter = (sub[1] || sub[2]).toLowerCase();
+        return { type: 'sub', label: '(' + letter + ')' };
+      }
+    }
+
+    if (line.minX > W * 0.32) return null;
+
+    // Standalone number on its own line: "1", "1.", "Q1"
+    let m = t.match(/^(?:question\s+|q(?:uestion)?\.?\s*)?(\d{1,2})\s*[\.\):]?$/i);
+    if (m) {
+      const num = parseInt(m[1], 10);
+      if (num >= 1 && num <= 60) return { type: 'main', num, label: 'Q' + num };
+    }
+    // Number followed by text. OCR often reads a leading "1" as l, I, | or !.
+    m = t.match(/^(?:question\s+|q(?:uestion)?\.?\s*)?([lI|!]|\d{1,2})(?:\s*[\.\):]\s*|\s+)(?=\S)/);
+    if (m) {
+      const tok = m[1];
+      const num = /^[lI|!]$/.test(tok) ? 1 : parseInt(tok, 10);
+      if (num >= 1 && num <= 60) return { type: 'main', num, label: 'Q' + num };
+    }
+    return null;
+  }
+
+  function endsWithMarks(text) {
+    const t = text.trim();
+    return /(?:[\[\(|]\s*\d{1,2}\s*(?:marks?)?\s*[\]\)|]|\b\d{1,2}\s*marks?)\s*$/i.test(t) || /^total\b/i.test(t);
+  }
+
+  function detectMarks(lines, isStem, W) {
+    if (isStem) return { marks: 0, auto: false };
+    const raw = lines.map((l) => l.text).join(' ');
+    const totalRe = /\(?\s*total\s+(?:for\s+(?:this\s+)?question\s+\d+\s+)?(?:is|=|:)?\s*(\d{1,2})\s*marks?\s*\)?/i;
+    const total = raw.match(totalRe);
+    const cleaned = raw.replace(new RegExp(totalRe.source, 'gi'), ' ');
+    if (!state.splitSubparts && total) {
+      const v = parseInt(total[1], 10);
+      if (v >= 1 && v <= 40) return { marks: v, auto: false };
+    }
+    const vals = [];
+
+    // 1. Short number sitting in the right margin of a line ("[2]", "(3)" or a bare "2").
+    if (W) {
+      for (const l of lines) {
+        if (l.minX < W * 0.55) continue;
+        const mt = l.text.trim().match(/^[\[\(|]?\s*(\d{1,2})\s*(?:marks?)?\s*[\]\)|]?$/i);
+        if (mt) { const v = parseInt(mt[1], 10); if (v >= 1 && v <= 25) vals.push(v); }
+      }
+    }
+
+    // 2. Tags inside the text: "[2]", "(3 marks)", "5 marks" (tolerant to OCR brackets).
+    if (!vals.length) {
+      const tagRe = /(?<![A-Za-z0-9])[\[\(|]\s*(\d{1,2})\s*(?:marks?)?\s*[\]\)|]|(?:^|\s)(\d{1,2})\s*marks?\b/gi;
+      let m;
+      while ((m = tagRe.exec(cleaned)) !== null) {
+        const v = parseInt(m[1] || m[2], 10);
+        if (v >= 1 && v <= 25) vals.push(v);
+      }
+    }
+
+    if (vals.length) {
+      const sum = vals.reduce((a, b) => a + b, 0);
+      const last = vals[vals.length - 1];
+      if (vals.length > 1 && last === sum - last) return { marks: last, auto: false };
+      return { marks: Math.min(sum, 60), auto: false };
+    }
+    const plain = cleaned.match(/(\d{1,2})\s*marks?\b/i);
+    if (plain) {
+      const v = parseInt(plain[1], 10);
+      if (v >= 1 && v <= 40) return { marks: v, auto: false };
+    }
+    return { marks: state.defaultMarks, auto: true };
+  }
+
+  // Common sense room for a question. Drawing tasks and diagram labels need extra space.
+  const SPACE_RULES = [
+    { re: /\b(sketch|draw|plot|graph|grid|shade|construct|on the axes|coordinate (?:grid|axes))\b/i, mm: 70 },
+    { re: /\b(label|diagram|figure|annotate|indicate|mark (?:on|the)|show(?:ing)? clearly|on the diagram|in the diagram)\b/i, mm: 35 },
+    { re: /\b(explain|describe|give a reason|reasons|justify|prove|show that|hence|verify|comment)\b/i, mm: 12 }
+  ];
+
+  function spaceHint(text) {
+    let mm = 0;
+    for (const r of SPACE_RULES) if (r.re.test(text)) mm += r.mm;
+    return Math.min(140, mm);
+  }
+
+  function partListLabel(parent, letters) {
+    if (letters.length === 2) return parent + ' (' + letters[0] + ', ' + letters[1] + ')';
+    return parent + ' (' + letters[0] + ' to ' + letters[letters.length - 1] + ')';
+  }
+
+  function buildPageSlices(pageNum, rawLines, entry, mainIn) {
+    const W = entry.width, H = entry.height;
+    const pad = Math.max(8, Math.round(H * 0.006));
+    let main = mainIn || '';
+    const content = [];
+    const meta = []; // "Total for question ... marks" lines: used for marks only, never shown or cropped
+    for (const l of rawLines) {
+      const text = String(l.text || '').replace(/\s+/g, ' ').trim();
+      if (!text) continue;
+      const line = { text, minX: l.minX, maxX: l.maxX, topY: l.topY, bottomY: l.bottomY };
+      if (/^[\(\[\s]*total\b/i.test(text) && /marks?\b/i.test(text) && text.length < 70) { meta.push(line); continue; }
+      // A question heading at the very top of a page is content, not a page header.
+      if (!isChrome(line, W, H) || classifyAnchor(line, W)) content.push(line);
+    }
+    const out = [];
+    if (!content.length) return { slices: out, main };
+    const carried = main; // question label carried over from earlier pages
+
+    // 1. Anchors, always in top-to-bottom order
+    content.sort((a, b) => (a.topY - b.topY) || (a.minX - b.minX));
+    const anchors = [];
+    let pageMain = carried;
+    content.forEach((line, idx) => {
+      const info = classifyAnchor(line, W);
+      if (!info) return;
+      if (info.type === 'main') {
+        pageMain = info.label;
+        anchors.push({ lineIdx: idx, kind: 'main', main: info.label, label: info.label });
+      } else if (state.splitSubparts) {
+        anchors.push({ lineIdx: idx, kind: 'sub', main: pageMain, label: pageMain ? pageMain + ' ' + info.label : info.label });
+      }
+    });
+    main = pageMain;
+    const rawAnchorAt = new Set(anchors.map((a) => a.lineIdx));
+
+    // 2. Lead-in lines of a part (for example text right above (b)) move with it.
+    anchors.forEach((a, i) => {
+      let start = a.lineIdx;
+      if (a.kind === 'sub' && i > 0) {
+        const floor = anchors[i - 1].lineIdx;
+        let steps = 0;
+        while (start - 1 > floor && steps < 3) {
+          const prev = content[start - 1];
+          if (rawAnchorAt.has(start - 1)) break;
+          if (endsWithMarks(prev.text)) break;
+          if (content[start].topY - prev.bottomY > H * 0.07) break;
+          start--; steps++;
+        }
+      }
+      a.start = start;
+    });
+
+    // 3. Slice before the first anchor (continued stem / page intro)
+    if (anchors.length && anchors[0].start > 0) {
+      const preLines = content.slice(0, anchors[0].start);
+      const preText = preLines.map((l) => l.text).join(' ').trim();
+      if (preText.length > 40) {
+        const nextTop = content[anchors[0].start].topY - pad;
+        const rawTop = Math.max(0, preLines[0].topY - pad);
+        let rawBot = Math.min(preLines[preLines.length - 1].bottomY + pad * 0.7, nextTop - 2);
+        const ext = inkSpanBelow(entry, preLines[preLines.length - 1].bottomY + 1, nextTop + 2, 0.06);
+        if (ext > 0) rawBot = Math.max(rawBot, ext + pad);
+        const topY = snapY(pageNum, rawTop, Math.max(0, rawTop - 16), Math.min(H, rawTop + 6), 'up');
+        const bottomY = snapY(pageNum, rawBot, Math.max(topY + 14, rawBot - 14), Math.min(H, nextTop + 2), 'nearest');
+        const box = autoCrop(entry, topY, Math.max(topY + 14, bottomY));
+        const dm = detectMarks(preLines, false, W);
+        const base = carried ? carried + ' continued' : 'Page ' + pageNum + ' intro';
+        out.push({
+          id: uid(), pageNum, base, seg: '', label: base, isStem: false,
+          topY: box.topY, bottomY: box.bottomY, x0: box.x0, x1: box.x1,
+          marks: dm.auto ? 0 : dm.marks, marksAuto: dm.auto, hint: 0, enabled: true
+        });
+      }
+    }
+
+    // 4. One slice per anchor
+    for (let i = 0; i < anchors.length; i++) {
+      const a = anchors[i];
+      const next = anchors[i + 1] || null;
+      const start = a.start;
+      const end = next ? next.start : content.length;
+      const block = content.slice(start, end);
+      if (!block.length) continue;
+
+      const isStem = a.kind === 'main' && !!next && next.kind === 'sub' && next.main === a.main;
+      const first = block[0], last = block[block.length - 1];
+      const rawTop = Math.max(0, first.topY - pad);
+      const nextTop = next ? content[next.start].topY - pad : H;
+      const limitY = next ? Math.min(H, nextTop + 2) : Math.round(H * 0.955);
+      // The "Total for question" line marks the end of the question, so nothing below it joins the slice.
+      const metaBelow = meta.find((m) => m.topY > last.bottomY - 2 && m.topY < limitY);
+      const inkLimit = metaBelow ? Math.max(last.bottomY + 1, metaBelow.topY - 2) : limitY;
+      let rawBot = next
+        ? Math.min(last.bottomY + pad * 0.6, nextTop - 2)
+        : Math.min(H, last.bottomY + pad * 1.3);
+
+      // Pull in diagrams and pictures below the text: they have ink rows but no text lines.
+      const ext = inkSpanBelow(entry, last.bottomY + 1, inkLimit, isStem || a.kind === 'main' ? 0.10 : 0.035);
+      if (ext > 0) rawBot = Math.min(Math.max(rawBot, ext + pad), inkLimit);
+
+      const topY = snapY(pageNum, rawTop, Math.max(0, rawTop - 16), Math.min(H, rawTop + 6), 'up');
+      const maxBot = next ? Math.min(H, nextTop + 2) : (metaBelow ? inkLimit : H);
+      let bottomY = snapY(pageNum, rawBot, Math.max(topY + 12, rawBot - 14), Math.max(topY + 12, maxBot), next ? 'nearest' : 'down');
+      bottomY = clamp(bottomY, topY + 12, H);
+
+      // Total lines live between this block and the next question; give them to marks only.
+      const limitTop = next ? content[next.lineIdx].topY + 1 : H + 1;
+      const blockMeta = meta.filter((m) => m.topY >= first.topY - 2 && m.topY < limitTop);
+      const dm = detectMarks(block.concat(blockMeta), isStem, W);
+
+      const blockText = block.map((l) => l.text).join(' ');
+
+      // Parts bunched on one line, like "(a) ... (b) ... (c) ...": keep them in one slice.
+      const partRe = /(?:^|\s)\(\s*([a-h])\s*\)\s+(?=\S)/gi;
+      const letters = [];
+      let pm;
+      while ((pm = partRe.exec(blockText)) !== null) {
+        const ch = pm[1].toLowerCase();
+        if (letters.indexOf(ch) === -1) letters.push(ch);
+      }
+      letters.sort();
+      const clustered = letters.length >= 2;
+
+      let base;
+      if (isStem) base = a.label + ' stem';
+      else if (clustered) base = partListLabel(a.main || 'Question', letters);
+      else base = a.label;
+
+      const box = autoCrop(entry, topY, bottomY);
+      out.push({
+        id: uid(), pageNum, base, seg: '', label: base, isStem,
+        topY: box.topY, bottomY: box.bottomY, x0: box.x0, x1: box.x1,
+        marks: isStem ? 0 : dm.marks, marksAuto: isStem ? false : dm.auto,
+        hint: isStem ? 0 : spaceHint(blockText),
+        enabled: true
+      });
+    }
+
+    // 5. Fallback: whole page as one slice
+    if (!out.length) {
+      const rawTop = content.length ? content[0].topY - pad : 0;
+      const rawBot = content.length ? content[content.length - 1].bottomY + pad * 1.3 : H;
+      const topY = snapY(pageNum, Math.max(0, rawTop), 0, Math.max(0, rawTop + 20), 'up');
+      const bottomY = clamp(snapY(pageNum, rawBot, Math.max(topY + 20, rawBot - 20), H, 'down'), topY + 20, H);
+      const dm = detectMarks(content.concat(meta), false, W);
+      const base = state.sourceType === 'image' ? 'Full image' : 'Page ' + pageNum;
+      const box = autoCrop(entry, topY, bottomY);
+      out.push({
+        id: uid(), pageNum, base, seg: '', label: base, isStem: false,
+        topY: box.topY, bottomY: box.bottomY, x0: box.x0, x1: box.x1,
+        marks: dm.marks, marksAuto: dm.auto, hint: spaceHint(content.map((l) => l.text).join(' ')), enabled: true
+      });
+    }
+
+    return { slices: out, main };
+  }
+
+  /* ============================================================
+     Scan flow
+     ============================================================ */
+  function parseRange(str, total) {
+    const all = Array.from({ length: total }, (_, i) => i + 1);
+    const s = String(str || '').trim().toLowerCase().replace(/[\u2013\u2014]/g, '-').replace(/\bto\b/g, '-');
+    if (!s || s === 'all' || s === '*') return all;
+    const set = new Set();
+    for (const part of s.split(',')) {
+      const p = part.trim();
+      if (!p) continue;
+      const m = p.match(/^(\d+)\s*-\s*(\d+)$/);
+      if (m) {
+        let a = parseInt(m[1], 10), b = parseInt(m[2], 10);
+        if (a > b) { const t = a; a = b; b = t; }
+        for (let n = Math.max(1, a); n <= Math.min(total, b); n++) set.add(n);
+      } else if (/^\d+$/.test(p)) {
+        const n = parseInt(p, 10);
+        if (n >= 1 && n <= total) set.add(n);
+      }
+    }
+    return set.size ? Array.from(set).sort((a, b) => a - b) : all;
+  }
+
+  async function scan() {
+    if (!state.pdfDoc && state.sourceType === 'pdf') return;
+    if (state.sourceType === 'pdf' && state.totalPages === 0) return;
+    const token = ++state.scanToken;
+    const pages = state.sourceType === 'image' ? [1] : parseRange(els.pageRangeInput.value, state.totalPages);
+    scanUI(true, 'Reading document…', 2);
+    try {
+      const all = [];
+      let main = '';
+      for (let k = 0; k < pages.length; k++) {
+        if (token !== state.scanToken) return;
+        const pageNum = pages[k];
+        const share = (k / pages.length) * 60;
+        scanUI(true, `Rendering page ${pageNum}…`, 4 + share);
+        const entry = await ensurePage(pageNum);
+        if (token !== state.scanToken) return;
+        scanUI(true, `Finding questions on page ${pageNum}…`, 56 + share);
+        await frame();
+        const lines = await getPageLines(pageNum);
+        if (token !== state.scanToken) return;
+        scanUI(true, `Building slices for page ${pageNum}…`, 18 + share);
+        await tick();
+        const res = buildPageSlices(pageNum, lines, entry, main);
+        main = res.main;
+        for (const s of res.slices) all.push(s);
+      }
+      if (token !== state.scanToken) return;
+      state.slices = all;
+      renderSlices();
+      if (all.length) {
+        toast(`Found ${all.length} slice${all.length === 1 ? '' : 's'} on ${pages.length} page${pages.length === 1 ? '' : 's'}.`, 'ok');
+      } else {
+        toast('No text found. Try a clearer file or another page range.', 'err');
+      }
+    } catch (err) {
+      console.error(err);
+      toast('Scan failed: ' + (err && err.message ? err.message : 'unknown error'), 'err');
+    } finally {
+      if (token === state.scanToken) scanUI(false);
+    }
+  }
+
+  /* ============================================================
+     Thumbnails
+     ============================================================ */
+  // Crop rectangle of a slice in page pixels. x0/x1 let the user crop the sides.
+  function sliceBox(s) {
+    const entry = state.pages.get(s.pageNum);
+    const W = entry ? entry.width : 1000, H = entry ? entry.height : 1400;
+    const x0 = clamp(Math.round(s.x0 == null ? 0 : s.x0), 0, W - 8);
+    const x1 = clamp(Math.round(s.x1 == null ? W : s.x1), x0 + 8, W);
+    const top = clamp(Math.round(s.topY), 0, H - 8);
+    const bottom = clamp(Math.round(s.bottomY), top + 8, H);
+    return { x0, x1, top, bottom, W, H };
+  }
+
+  // Preview image for the card: full page width plus some page context above and below,
+  // so the crop edges can be dragged outwards as well as inwards.
+  function viewFor(s, maxW) {
+    maxW = maxW || 720;
+    const entry = state.pages.get(s.pageNum);
+    if (!entry) return null;
+    const b = sliceBox(s);
+    const h = b.bottom - b.top;
+    const ctxTop = Math.max(0, b.top - Math.round(Math.max(50, Math.min(140, h * 0.6))));
+    const ctxBottom = Math.min(b.H, b.bottom + Math.round(Math.max(150, Math.min(340, h * 1.2))));
+    // Zoom in on the cropped width, with some page context on each side for the side handles.
+    const padX = Math.round(b.W * 0.16);
+    const ctxX0 = Math.max(0, b.x0 - padX);
+    const ctxX1 = Math.min(b.W, b.x1 + padX);
+    const key = s.id + ':' + b.x0 + ':' + b.x1 + ':' + b.top + ':' + b.bottom + ':' + ctxX0 + ':' + ctxX1 + ':' + ctxTop + ':' + ctxBottom + ':' + maxW;
+    let hit = state.thumbs.get(key);
+    if (!hit) {
+      const src = entry.canvas;
+      const ratio = Math.min(1, maxW / (ctxX1 - ctxX0));
+      const c = document.createElement('canvas');
+      c.width = Math.max(8, Math.round((ctxX1 - ctxX0) * ratio));
+      c.height = Math.max(8, Math.round((ctxBottom - ctxTop) * ratio));
+      const cx = c.getContext('2d');
+      cx.fillStyle = '#ffffff';
+      cx.fillRect(0, 0, c.width, c.height);
+      cx.imageSmoothingQuality = 'high';
+      cx.drawImage(src, ctxX0, ctxTop, ctxX1 - ctxX0, ctxBottom - ctxTop, 0, 0, c.width, c.height);
+      hit = { url: c.toDataURL('image/jpeg', 0.9), w: c.width, h: c.height };
+      state.thumbs.set(key, hit);
+    }
+    return { x0: b.x0, x1: b.x1, top: b.top, bottom: b.bottom, W: b.W, H: b.H, ctxX0, ctxX1, ctxTop, ctxBottom, url: hit.url, cw: hit.w, ch: hit.h };
+  }
+
+  function dropThumbs(id) {
+    const prefix = id + ':';
+    for (const k of state.thumbs.keys()) if (k.indexOf(prefix) === 0) state.thumbs.delete(k);
+  }
+
+  /* ============================================================
+     Slice list UI
+     ============================================================ */
+  function spaceFor(slice) {
+    if (slice.isStem) return 0;
+    const m = Math.max(0, Number(slice.marks) || 0);
+    const hint = Number(slice.hint) || 0;
+    if (m === 0 && hint === 0) return 0;
+    return clamp(Math.round(m * state.mmPerMark) + hint, state.minSpaceMm, state.maxSpaceMm);
+  }
+
+  function roomText(slice) {
+    if (slice.isStem) return 'Stem and diagram';
+    const mm = spaceFor(slice);
+    if (mm === 0) return 'No working space';
+    return mm + ' mm room';
+  }
+
+  function cropHtml(s) {
+    const v = viewFor(s);
+    if (!v) return '';
+    const stageH = v.ctxBottom - v.ctxTop;
+    const stageW = v.ctxX1 - v.ctxX0;
+    const left = ((v.x0 - v.ctxX0) / stageW * 100).toFixed(2);
+    const width = ((v.x1 - v.x0) / stageW * 100).toFixed(2);
+    const top = ((v.top - v.ctxTop) / stageH * 100).toFixed(2);
+    const height = ((v.bottom - v.top) / stageH * 100).toFixed(2);
+    return (
+      '<div class="crop" data-ctx-x0="' + v.ctxX0 + '" data-ctx-x1="' + v.ctxX1 + '" data-ctx-top="' + v.ctxTop + '" data-ctx-bottom="' + v.ctxBottom + '" data-w="' + v.W + '">' +
+        '<img class="crop-img" src="' + v.url + '" width="' + v.cw + '" height="' + v.ch + '" alt="' + esc(s.label) + ' preview" draggable="false" loading="lazy" decoding="async">' +
+        '<div class="crop-box" data-act="split-at" title="Click inside to split here" style="left:' + left + '%;top:' + top + '%;width:' + width + '%;height:' + height + '%">' +
+          '<span class="h h-t" data-edge="top"></span>' +
+          '<span class="h h-b" data-edge="bottom"></span>' +
+          '<span class="h h-l" data-edge="left"></span>' +
+          '<span class="h h-r" data-edge="right"></span>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
+  function cardHtml(s, idx) {
+    const room = roomText(s);
+    return (
+      '<article class="slice' + (s.enabled ? '' : ' is-off') + (s.isStem ? ' is-stem' : '') + '" data-idx="' + idx + '">' +
+        '<div class="slice-top">' +
+          '<label class="check" title="Include this slice"><input type="checkbox" data-act="toggle" ' + (s.enabled ? 'checked' : '') + ' aria-label="Include ' + esc(s.label) + '"></label>' +
+          '<div class="slice-id">' +
+            '<span class="badge">' + esc(s.label) + '</span>' +
+            '<span class="meta">p.' + s.pageNum + '</span>' +
+            '<span class="room" data-role="room">' + esc(room) + '</span>' +
+          '</div>' +
+          '<div class="tools">' +
+            (s.isStem ? '' :
+              '<div class="stepper" title="Marks for this slice">' +
+                '<button type="button" data-act="marks-dec" aria-label="Decrease marks">−</button>' +
+                '<input type="number" inputmode="numeric" min="1" max="40" step="1" value="' + (Number(s.marks) || 1) + '" data-act="marks-set" aria-label="Marks">' +
+                '<button type="button" data-act="marks-inc" aria-label="Increase marks">+</button>' +
+              '</div>') +
+            '<button type="button" class="tbtn" data-act="split-mid" title="Split this slice in the middle">Split</button>' +
+            '<button type="button" class="tbtn danger" data-act="delete" title="Delete this slice" aria-label="Delete slice">✕</button>' +
+          '</div>' +
+        '</div>' +
+        cropHtml(s) +
+      '</article>'
+    );
+  }
+
+  function renderSlices() {
+    const wrap = document.createElement('div');
+    wrap.innerHTML = state.slices.map(cardHtml).join('');
+    const frag = document.createDocumentFragment();
+    while (wrap.firstChild) frag.appendChild(wrap.firstChild);
+    els.sliceList.replaceChildren(frag);
+    els.emptyState.hidden = state.slices.length > 0;
+    els.slicesCount.textContent = state.slices.length ? String(state.slices.length) : '';
+    updateSummary();
+  }
+
+  function updateSummary() {
+    let n = 0, m = 0;
+    for (const s of state.slices) {
+      if (!s.enabled) continue;
+      n++;
+      if (!s.isStem) m += Number(s.marks) || 0;
+    }
+    els.sumCount.textContent = n;
+    els.sumMarks.textContent = m;
+    els.genBtn.disabled = n === 0 || state.generating;
+    els.selectAllBtn.textContent = state.slices.some((s) => s.enabled) ? 'Deselect all' : 'Select all';
+  }
+
+  function refreshRooms() {
+    const cards = els.sliceList.children;
+    for (let i = 0; i < cards.length; i++) {
+      const s = state.slices[+cards[i].dataset.idx];
+      if (!s) continue;
+      const room = cards[i].querySelector('[data-role="room"]');
+      if (room) room.textContent = roomText(s);
+    }
+    updateSummary();
+  }
+
+  let roomRaf = 0;
+  function scheduleRooms() {
+    if (roomRaf) return;
+    roomRaf = requestAnimationFrame(() => { roomRaf = 0; refreshRooms(); });
+  }
+
+  /* ============================================================
+     Slice actions
+     ============================================================ */
+  els.sliceList.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-act]');
+    if (!t) return;
+    const act = t.dataset.act;
+    if (act === 'toggle' || act === 'marks-set') return;
+    const card = t.closest('.slice');
+    if (!card) return;
+    const idx = +card.dataset.idx;
+    const s = state.slices[idx];
+    if (!s) return;
+
+    if (act === 'marks-dec' || act === 'marks-inc') {
+      const base = Number(s.marks) || 1;
+      s.marks = clamp(act === 'marks-inc' ? base + 1 : base - 1, 1, 40);
+      s.marksAuto = false;
+      const input = card.querySelector('input[data-act="marks-set"]');
+      if (input) input.value = s.marks;
+      scheduleRooms();
+    } else if (act === 'split-mid') {
+      splitSlice(idx, 0.5);
+    } else if (act === 'split-at') {
+      if (e.target.closest('.h')) return;
+      const stage = card.querySelector('.crop');
+      const img = card.querySelector('.crop-img');
+      if (!stage || !img) return;
+      const r = img.getBoundingClientRect();
+      if (r.height <= 0) return;
+      const ctxTop = +stage.dataset.ctxTop, ctxBottom = +stage.dataset.ctxBottom;
+      const pageY = ctxTop + ((e.clientY - r.top) / r.height) * (ctxBottom - ctxTop);
+      const ratio = (pageY - s.topY) / (s.bottomY - s.topY);
+      if (ratio <= 0.02 || ratio >= 0.98) { toast('Click inside the question to split it.', 'info'); return; }
+      splitSlice(idx, ratio);
+    } else if (act === 'delete') {
+      dropThumbs(s.id);
+      state.slices.splice(idx, 1);
+      renderSlices();
+      toast('Slice deleted.', 'info');
+    }
+  });
+
+  /* Drag the crop edges to extend or trim a slice. */
+  let cropDrag = null;
+  function placeCropBox(d) {
+    const s = d.s;
+    const h = d.ctxBottom - d.ctxTop, w = d.ctxX1 - d.ctxX0;
+    d.box.style.left = ((s.x0 - d.ctxX0) / w * 100).toFixed(2) + '%';
+    d.box.style.top = ((s.topY - d.ctxTop) / h * 100).toFixed(2) + '%';
+    d.box.style.width = ((s.x1 - s.x0) / w * 100).toFixed(2) + '%';
+    d.box.style.height = ((s.bottomY - s.topY) / h * 100).toFixed(2) + '%';
+  }
+  els.sliceList.addEventListener('pointerdown', (e) => {
+    const h = e.target.closest('.h');
+    if (!h) return;
+    const card = h.closest('.slice');
+    if (!card) return;
+    const idx = +card.dataset.idx;
+    const s = state.slices[idx];
+    const stage = card.querySelector('.crop');
+    const img = card.querySelector('.crop-img');
+    if (!s || !stage || !img) return;
+    const r = img.getBoundingClientRect();
+    if (r.width <= 0) return;
+    const b = sliceBox(s);
+    const ctxX0 = +stage.dataset.ctxX0, ctxX1 = +stage.dataset.ctxX1;
+    cropDrag = {
+      s, box: h.closest('.crop-box'), edge: h.dataset.edge,
+      startX: e.clientX, startY: e.clientY, scaleX: r.width / (ctxX1 - ctxX0), scaleY: r.height / (+stage.dataset.ctxBottom - +stage.dataset.ctxTop),
+      x0: b.x0, x1: b.x1, top: b.top, bottom: b.bottom, W: b.W, H: b.H,
+      ctxX0, ctxX1, ctxTop: +stage.dataset.ctxTop, ctxBottom: +stage.dataset.ctxBottom,
+      moved: false
+    };
+    try { h.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  els.sliceList.addEventListener('pointermove', (e) => {
+    const d = cropDrag;
+    if (!d) return;
+    const dx = (e.clientX - d.startX) / d.scaleX;
+    const dy = (e.clientY - d.startY) / d.scaleY;
+    const s = d.s;
+    if (d.edge === 'bottom') s.bottomY = clamp(Math.round(d.bottom + dy), d.top + 8, d.ctxBottom);
+    else if (d.edge === 'top') s.topY = clamp(Math.round(d.top + dy), d.ctxTop, d.bottom - 8);
+    else if (d.edge === 'left') s.x0 = clamp(Math.round(d.x0 + dx), 0, d.x1 - 12);
+    else if (d.edge === 'right') s.x1 = clamp(Math.round(d.x1 + dx), d.x0 + 12, d.W);
+    d.moved = true;
+    placeCropBox(d);
+  });
+  function endCropDrag() {
+    const d = cropDrag;
+    if (!d) return;
+    cropDrag = null;
+    if (!d.moved) return;
+    dropThumbs(d.s.id);
+    renderSlices();
+  }
+  els.sliceList.addEventListener('pointerup', endCropDrag);
+  els.sliceList.addEventListener('pointercancel', endCropDrag);
+
+  els.sliceList.addEventListener('change', (e) => {
+    const t = e.target;
+    const act = t.dataset && t.dataset.act;
+    if (!act) return;
+    const card = t.closest('.slice');
+    if (!card) return;
+    const idx = +card.dataset.idx;
+    const s = state.slices[idx];
+    if (!s) return;
+    if (act === 'toggle') {
+      s.enabled = t.checked;
+      card.classList.toggle('is-off', !s.enabled);
+      updateSummary();
+    } else if (act === 'marks-set') {
+      s.marks = clamp(Math.round(Number(t.value) || 1), 1, 40);
+      s.marksAuto = false;
+      t.value = s.marks;
+      scheduleRooms();
+    }
+  });
+
+  els.sliceList.addEventListener('input', (e) => {
+    const t = e.target;
+    if (!t.dataset || t.dataset.act !== 'marks-set') return;
+    const card = t.closest('.slice');
+    if (!card) return;
+    const s = state.slices[+card.dataset.idx];
+    if (!s) return;
+    const v = Math.round(Number(t.value));
+    if (v >= 1 && v <= 40) { s.marks = v; s.marksAuto = false; scheduleRooms(); }
+  });
+
+  /* ============================================================
+     One-click split
+     ============================================================ */
+  function splitSlice(idx, ratio) {
+    const orig = state.slices[idx];
+    if (!orig) return;
+    const r = clamp(ratio, 0.02, 0.98);
+    let y = orig.topY + (orig.bottomY - orig.topY) * r;
+    // Land on the nearest clean line of paper, so text and diagrams stay whole.
+    y = snapY(orig.pageNum, y, orig.topY + 10, orig.bottomY - 10, 'nearest', 1);
+    if (y <= orig.topY + 8 || y >= orig.bottomY - 8) {
+      toast('Click closer to the middle of the slice.', 'err');
+      return;
+    }
+    dropThumbs(orig.id);
+    const seg = orig.seg || '';
+    const top = Object.assign({}, orig, { id: uid(), seg: seg + 'a', bottomY: y });
+    const bot = Object.assign({}, orig, {
+      id: uid(), seg: seg + 'b', topY: y, isStem: false,
+      marks: orig.isStem ? state.defaultMarks : orig.marks,
+      marksAuto: orig.isStem ? true : orig.marksAuto,
+      hint: 0
+    });
+    top.label = orig.base + ' ' + top.seg;
+    bot.label = orig.base + ' ' + bot.seg;
+    state.slices.splice(idx, 1, top, bot);
+    renderSlices();
+    toast('Split into ' + top.label + ' and ' + bot.label + '.', 'ok');
+  }
+
+  /* ============================================================
+     PDF generation
+     ============================================================ */
+  const A4_W = 595.28, A4_H = 841.89, MM = 2.83465;
+
+  async function generatePdf() {
+    if (state.generating) return;
+    const active = state.slices.filter((s) => s.enabled);
+    if (!active.length) return;
+    if (!window.PDFLib) { toast('The pdf builder did not load. Check your connection and reload.', 'err'); return; }
+
+    state.generating = true;
+    updateSummary();
+    els.genWrap.hidden = false;
+    els.previewBtn.hidden = true;
+    setGen('Composing pages…', 2);
+
+    try {
+      const { PDFDocument, rgb, StandardFonts } = PDFLib;
+      const doc = await PDFDocument.create();
+      const font = await doc.embedFont(StandardFonts.Helvetica);
+      const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+      const stemName = state.fileName.replace(/\.[a-z0-9]+$/i, '') || 'worksheet';
+      const printName = winAnsi(stemName);
+      doc.setTitle(winAnsi(stemName + ' spaced worksheet'));
+      doc.setCreator('Spacerr');
+
+      const MX = 36, MT = 36, MB = 38, CW = A4_W - MX * 2, BOTTOM = A4_H - MB;
+      const imgCache = new Map();
+      const gridCache = new Map();
+
+      // Crop + embed once per slice (PNG keeps text crisp).
+      const embedSlice = async (s) => {
+        if (imgCache.has(s.id)) return imgCache.get(s.id);
+        const entry = state.pages.get(s.pageNum);
+        if (!entry) throw new Error('Page data is missing for ' + s.label + '.');
+        const src = entry.canvas;
+        const box = sliceBox(s);
+        const cw = box.x1 - box.x0, ch = box.bottom - box.top;
+        const c = document.createElement('canvas');
+        c.width = cw; c.height = ch;
+        const cx = c.getContext('2d');
+        cx.fillStyle = '#ffffff';
+        cx.fillRect(0, 0, cw, ch);
+        cx.drawImage(src, box.x0, box.top, cw, ch, 0, 0, cw, ch);
+        const blob = await new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('Could not encode slice image.'))), 'image/png'));
+        const img = await doc.embedPng(new Uint8Array(await blob.arrayBuffer()));
+        const out = { img, w: cw, h: ch, frac: cw / src.width };
+        imgCache.set(s.id, out);
+        return out;
+      };
+
+      // Draw the whole working grid on a canvas once, embed the PNG, reuse it.
+      // This is far faster (and smaller) than thousands of vector circles/dots.
+      const embedGrid = async (style, w, h) => {
+        const key = style + ':' + Math.round(w) + ':' + Math.round(h);
+        if (gridCache.has(key)) return gridCache.get(key);
+        const k = 2.5;
+        const c = document.createElement('canvas');
+        c.width = Math.max(2, Math.round(w * k));
+        c.height = Math.max(2, Math.round(h * k));
+        const cx = c.getContext('2d');
+        cx.fillStyle = '#ffffff';
+        cx.fillRect(0, 0, c.width, c.height);
+        const step = 5 * MM * k;
+        if (style === 'dots') {
+          cx.fillStyle = '#b4bbca';
+          const r = 1.6;
+          for (let gx = step; gx < c.width - 2; gx += step) {
+            for (let gy = step; gy < c.height - 2; gy += step) {
+              cx.beginPath();
+              cx.arc(gx, gy, r, 0, Math.PI * 2);
+              cx.fill();
+            }
+          }
+        } else if (style === 'squares') {
+          cx.strokeStyle = '#d3d8e4';
+          cx.lineWidth = 1;
+          cx.beginPath();
+          for (let gx = step; gx < c.width; gx += step) { cx.moveTo(gx, 0); cx.lineTo(gx, c.height); }
+          for (let gy = step; gy < c.height; gy += step) { cx.moveTo(0, gy); cx.lineTo(c.width, gy); }
+          cx.stroke();
+        } else if (style === 'lines') {
+          cx.strokeStyle = '#cdd3e0';
+          cx.lineWidth = 1;
+          cx.beginPath();
+          const ls = 8 * MM * k;
+          for (let gy = ls; gy < c.height; gy += ls) { cx.moveTo(4 * k, gy); cx.lineTo(c.width - 4 * k, gy); }
+          cx.stroke();
+        }
+        const blob = await new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('Could not encode grid.'))), 'image/png'));
+        const img = await doc.embedPng(new Uint8Array(await blob.arrayBuffer()));
+        gridCache.set(key, img);
+        return img;
+      };
+
+      let page = doc.addPage([A4_W, A4_H]);
+      let pageNo = 1;
+      let top = MT;
+      const footer = (pg, n) => {
+        pg.drawText(winAnsi('Spacerr: ' + printName), { x: MX, y: 20, size: 7, font, color: rgb(0.55, 0.57, 0.64) });
+        const ns = String(n);
+        pg.drawText(ns, { x: A4_W - MX - font.widthOfTextAtSize(ns, 7), y: 20, size: 7, font, color: rgb(0.55, 0.57, 0.64) });
+      };
+      footer(page, 1);
+      const newPage = () => {
+        page = doc.addPage([A4_W, A4_H]);
+        pageNo++;
+        top = MT;
+        footer(page, pageNo);
+      };
+
+      for (let i = 0; i < active.length; i++) {
+        const s = active[i];
+        setGen('Setting ' + s.label + '…', 4 + (i / active.length) * 90);
+        await tick();
+
+        // --- slice image: always centred, at the same scale as the page, even after side cropping ---
+        const im = await embedSlice(s);
+        let drawW = CW * im.frac, drawH = drawW * (im.h / im.w);
+        const capH = (BOTTOM - MT) * 0.66;
+        if (drawH > capH) { const k = capH / drawH; drawW *= k; drawH *= k; }
+
+        const headH = 17;
+        const gap = s.isStem ? 12 : 18;
+        const padImg = s.isStem ? 0 : 6;
+        let workH = s.isStem ? 0 : spaceFor(s) * MM;
+        const hasSpace = !s.isStem && workH > 0;
+        const maxWork = BOTTOM - MT - headH - drawH - padImg - gap;
+        if (workH > maxWork) workH = Math.max(28, maxWork);
+        const blockH = headH + drawH + (hasSpace ? padImg + workH : 0) + gap;
+
+        // keep a stem on the same page as its first part when there is room
+        let look = 0;
+        if (s.isStem) {
+          const n = active[i + 1];
+          const ne = n ? state.pages.get(n.pageNum) : null;
+          if (n && ne) look = Math.min(170, headH + CW * ((n.bottomY - n.topY) / ne.width) + 28);
+        }
+        if (top > MT + 4 && top + blockH + look > BOTTOM) newPage();
+
+        // --- title row ---
+        page.drawText(winAnsi(s.label), {
+          x: MX, y: A4_H - top - 10.5, size: 9.2, font: bold,
+          color: s.isStem ? rgb(0.33, 0.36, 0.44) : rgb(0.25, 0.22, 0.82)
+        });
+        const right = s.isStem ? 'Stem' : (Number(s.marks) || 0) + ' mark' + (Number(s.marks) === 1 ? '' : 's');
+        page.drawText(winAnsi(right), {
+          x: MX + CW - font.widthOfTextAtSize(winAnsi(right), 8), y: A4_H - top - 10, size: 8, font,
+          color: rgb(0.52, 0.55, 0.62)
+        });
+        page.drawLine({
+          start: { x: MX, y: A4_H - top - 14.5 }, end: { x: MX + CW, y: A4_H - top - 14.5 },
+          thickness: 0.5, color: rgb(0.87, 0.89, 0.93)
+        });
+        top += headH;
+
+        // --- slice image ---
+        page.drawImage(im.img, { x: MX + (CW - drawW) / 2, y: A4_H - top - drawH, width: drawW, height: drawH });
+        top += drawH;
+
+        // --- working space ---
+        if (hasSpace) {
+          top += padImg;
+          const gy = A4_H - top - workH;
+          page.drawRectangle({
+            x: MX, y: gy, width: CW, height: workH,
+            borderColor: rgb(0.86, 0.88, 0.92), borderWidth: 0.55,
+            color: state.gridStyle === 'blank' ? undefined : rgb(1, 1, 1)
+          });
+          if (state.gridStyle !== 'blank' && workH > 8) {
+            const gim = await embedGrid(state.gridStyle, CW - 2.4, workH - 2.4);
+            page.drawImage(gim, { x: MX + 1.2, y: gy + 1.2, width: CW - 2.4, height: workH - 2.4 });
+          }
+          top += workH;
+        }
+        top += gap;
+      }
+
+      setGen('Finishing PDF…', 98);
+      await tick();
+      const bytes = await doc.save();
+      if (state.lastUrl) URL.revokeObjectURL(state.lastUrl);
+      const blob = new Blob([bytes], { type: 'application/pdf' });
+      const url = URL.createObjectURL(blob);
+      state.lastUrl = url;
+
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = stemName + '_spaced.pdf';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+
+      els.previewBtn.hidden = false;
+      setGen('Ready', 100);
+      toast('Saved a spaced pdf with ' + pageNo + ' page' + (pageNo === 1 ? '' : 's') + '.', 'ok');
+    } catch (err) {
+      console.error(err);
+      toast('Could not build the pdf: ' + (err && err.message ? err.message : 'unknown error'), 'err');
+    } finally {
+      state.generating = false;
+      updateSummary();
+      setTimeout(() => { if (!state.generating) els.genWrap.hidden = true; }, 1400);
+    }
+  }
+
+  /* ============================================================
+     File loading
+     ============================================================ */
+  function resetDoc() {
+    state.scanToken++;
+    state.pages.clear();
+    state.lines.clear();
+    state.thumbs.clear();
+    state.slices = [];
+    state.ocrCtx = null;
+    if (state.lastUrl) { URL.revokeObjectURL(state.lastUrl); state.lastUrl = null; }
+    if (state.pdfDoc) {
+      try { const d = state.pdfDoc; state.pdfDoc = null; if (d.destroy) d.destroy().catch(() => {}); } catch (e) { state.pdfDoc = null; }
+    }
+    els.sliceList.replaceChildren();
+    els.emptyState.hidden = true;
+    updateSummary();
+  }
+
+  function backToHero() {
+    els.studioSection.hidden = true;
+    els.heroSection.hidden = false;
+    scanUI(false);
+    resetDoc();
+  }
+
+  function loadImage(src) {
+    return new Promise((res, rej) => {
+      const img = new Image();
+      img.onload = () => res(img);
+      img.onerror = () => rej(new Error('The image could not be decoded.'));
+      img.src = src;
+    });
+  }
+
+  async function handleFile(file) {
+    if (!file) return;
+    const name = (file.name && file.name.trim()) || 'screenshot.png';
+    const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(name);
+    const isImg = (file.type && file.type.indexOf('image/') === 0) || /\.(png|jpe?g|webp|gif|bmp)$/i.test(name);
+    if (!isPdf && !isImg) { toast('Choose a pdf, png, jpg or webp file.', 'err'); return; }
+    if (isPdf && !window.pdfjsLib) { toast('The pdf engine did not load. Check your connection and reload.', 'err'); return; }
+
+    resetDoc();
+    state.fileName = name;
+    els.heroSection.hidden = true;
+    els.studioSection.hidden = false;
+    els.fileName.textContent = name;
+    els.fileName.title = name;
+    els.fileMeta.textContent = 'Loading…';
+    els.fileBadge.textContent = isPdf ? 'pdf' : 'img';
+    els.fileBadge.dataset.kind = isPdf ? 'pdf' : 'img';
+    els.previewBtn.hidden = true;
+    els.genWrap.hidden = true;
+    els.emptyState.hidden = true;
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+
+    try {
+      if (isPdf) {
+        state.sourceType = 'pdf';
+        const buf = await file.arrayBuffer();
+        const doc = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
+        state.pdfDoc = doc;
+        state.totalPages = doc.numPages;
+        els.pageRangeField.hidden = false;
+        els.fileMeta.textContent = doc.numPages + ' page' + (doc.numPages === 1 ? '' : 's') + ', ready';
+        if (doc.numPages > 10) {
+          els.pageRangeInput.value = '1 to 4';
+          toast('This pdf has ' + doc.numPages + ' pages. Scanning pages 1 to 4 first. You can change the range anytime.', 'info');
+        } else {
+          els.pageRangeInput.value = 'all';
+        }
+      } else {
+        state.sourceType = 'image';
+        state.pdfDoc = null;
+        state.totalPages = 1;
+        els.pageRangeField.hidden = true;
+        const url = URL.createObjectURL(file);
+        try {
+          const img = await loadImage(url);
+          const w0 = img.naturalWidth || 1200, h0 = img.naturalHeight || 800;
+          const up = w0 < 1500 ? clamp(1500 / w0, 1, 2.2) : 1;
+          const cw = Math.min(2200, Math.round(w0 * up));
+          const ch = Math.max(1, Math.round(h0 * (cw / w0)));
+          const cv = document.createElement('canvas');
+          cv.width = cw; cv.height = ch;
+          const cx = cv.getContext('2d', { alpha: false });
+          cx.fillStyle = '#ffffff';
+          cx.fillRect(0, 0, cw, ch);
+          cx.imageSmoothingQuality = 'high';
+          cx.drawImage(img, 0, 0, cw, ch);
+          state.pages.set(1, { canvas: cv, width: cw, height: ch, scale: 1, ink: null });
+          els.fileMeta.textContent = 'Image, ' + cw + ' × ' + ch + ' px';
+        } finally {
+          URL.revokeObjectURL(url);
+        }
+      }
+      await scan();
+    } catch (err) {
+      console.error(err);
+      toast('Could not open this file: ' + (err && err.message ? err.message : 'unknown error'), 'err');
+      backToHero();
+    }
+  }
+
+  /* ============================================================
+     Events: upload, controls, modals
+     ============================================================ */
+  els.chooseBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    els.fileInput.click();
+  });
+  els.dropZone.addEventListener('click', (e) => {
+    if (e.target.closest('#pasteBtn')) return;
+    els.fileInput.click();
+  });
+  els.dropZone.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); els.fileInput.click(); }
+  });
+  els.fileInput.addEventListener('change', (e) => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (f) handleFile(f);
+  });
+  els.changeFileBtn.addEventListener('click', () => els.fileInput.click());
+
+  ['dragenter', 'dragover'].forEach((ev) => {
+    els.dropZone.addEventListener(ev, (e) => { e.preventDefault(); e.stopPropagation(); els.dropZone.classList.add('is-drag'); });
+  });
+  ['dragleave', 'dragend'].forEach((ev) => {
+    els.dropZone.addEventListener(ev, (e) => { e.preventDefault(); e.stopPropagation(); els.dropZone.classList.remove('is-drag'); });
+  });
+  els.dropZone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    els.dropZone.classList.remove('is-drag');
+    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) handleFile(f);
+  });
+  // Dropping anywhere must not make the browser navigate away.
+  window.addEventListener('dragover', (e) => { if (e.dataTransfer && e.dataTransfer.types && Array.prototype.indexOf.call(e.dataTransfer.types, 'Files') !== -1) e.preventDefault(); });
+  window.addEventListener('drop', (e) => {
+    if (!(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length)) return;
+    e.preventDefault();
+    if (els.studioSection.hidden) handleFile(e.dataTransfer.files[0]);
+  });
+
+  window.addEventListener('paste', (e) => {
+    const items = e.clipboardData && e.clipboardData.items;
+    if (!items) return;
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (it.type && it.type.indexOf('image/') === 0) {
+        const f = it.getAsFile();
+        if (f) {
+          const ext = (it.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+          const named = new File([f], f.name && f.name !== 'image.png' ? f.name : 'pasted-screenshot.' + ext, { type: it.type });
+          handleFile(named);
+          break;
+        }
+      }
+    }
+  });
+
+  els.pasteBtn.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    try {
+      if (!navigator.clipboard || !navigator.clipboard.read) {
+        toast('Press Ctrl+V or ⌘V anywhere on the page to paste a screenshot.', 'info');
+        return;
+      }
+      const list = await navigator.clipboard.read();
+      for (const item of list) {
+        const type = item.types.find((t) => t.indexOf('image/') === 0);
+        if (type) {
+          const blob = await item.getType(type);
+          const ext = (type.split('/')[1] || 'png').replace('jpeg', 'jpg');
+          handleFile(new File([blob], 'pasted-screenshot.' + ext, { type }));
+          return;
+        }
+      }
+      toast('No image found in the clipboard. Copy a screenshot first.', 'err');
+    } catch (err) {
+      toast('Press Ctrl+V or ⌘V anywhere on the page to paste a screenshot.', 'info');
+    }
+  });
+
+  els.rescanBtn.addEventListener('click', () => scan());
+  els.pageRangeInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); scan(); } });
+
+  els.splitSubpartsToggle.addEventListener('change', (e) => {
+    state.splitSubparts = e.target.checked;
+    if (state.sourceType === 'image' || state.pdfDoc) scan();
+  });
+  els.defaultMarksInput.addEventListener('change', (e) => {
+    state.defaultMarks = clamp(Math.round(Number(e.target.value) || 3), 1, 25);
+    e.target.value = state.defaultMarks;
+    let changed = false;
+    state.slices.forEach((s) => { if (!s.isStem && s.marksAuto) { s.marks = state.defaultMarks; changed = true; } });
+    if (changed) renderSlices();
+  });
+
+  els.mmSlider.addEventListener('input', (e) => {
+    state.mmPerMark = clamp(parseInt(e.target.value, 10) || 22, 10, 45);
+    els.mmValue.textContent = state.mmPerMark + ' mm';
+    els.mmSlider.style.setProperty('--fill', ((state.mmPerMark - 10) / 35 * 100).toFixed(1) + '%');
+    scheduleRooms();
+  });
+
+  els.paperGroup.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-paper]');
+    if (!btn) return;
+    state.gridStyle = btn.dataset.paper;
+    els.paperGroup.querySelectorAll('button[data-paper]').forEach((b) => b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'));
+  });
+
+  els.selectAllBtn.addEventListener('click', () => {
+    const anyOn = state.slices.some((s) => s.enabled);
+    state.slices.forEach((s) => { s.enabled = !anyOn; });
+    renderSlices();
+  });
+
+  els.genBtn.addEventListener('click', generatePdf);
+  els.previewBtn.addEventListener('click', () => {
+    if (state.lastUrl) window.open(state.lastUrl, '_blank', 'noopener');
+  });
+
+  // Cursor gloss on glass panels (rAF-throttled).
+  let gReq = false, gEv = null;
+  window.addEventListener('pointermove', (e) => {
+    gEv = e;
+    if (gReq) return;
+    gReq = true;
+    requestAnimationFrame(() => {
+      gReq = false;
+      const ev = gEv;
+      gEv = null;
+      const el = ev && ev.target && ev.target.closest ? ev.target.closest('.glass') : null;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      el.style.setProperty('--mx', (ev.clientX - r.left) + 'px');
+      el.style.setProperty('--my', (ev.clientY - r.top) + 'px');
+    });
+  }, { passive: true });
+
+  // Initial UI state
+  els.mmSlider.style.setProperty('--fill', ((state.mmPerMark - 10) / 35 * 100).toFixed(1) + '%');
+  els.mmValue.textContent = state.mmPerMark + ' mm';
+  updateSummary();
+})();
+</script>
+</body>
+</html>
