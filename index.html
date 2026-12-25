@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Spacerr. Slice, space, solve.</title>
+<title>Spacerr</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
@@ -379,6 +379,9 @@
   .meta{font-family:var(--font-mono);font-size:10.5px;color:var(--ink-3)}
   .room{font-family:var(--font-mono);font-size:10.5px;color:var(--ink-2)}
   .tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+  .edit-row{display:flex;gap:8px;flex-wrap:wrap;padding:10px 12px 0}
+  .edit-row .input{flex:1 1 140px;padding:7px 10px;border-radius:11px;font-size:12px}
+  .edit-row select.input{flex:0 1 160px;padding:7px 8px}
   .stepper{
     display:inline-flex;align-items:center;height:26px;border-radius:999px;border:1px solid var(--stroke);
     background:var(--field);overflow:hidden;
@@ -543,13 +546,11 @@
 
 <header class="topbar">
   <div class="topbar-inner glass">
-    <a class="brand" href="#" onclick="return false" aria-label="Spacerr">
+    <a class="brand" id="brandLink" href="#" aria-label="Spacerr">
       <span class="orb" aria-hidden="true"></span>
       <b>Spacerr</b>
-      <small>pdf</small>
     </a>
     <div class="top-right">
-      <span class="pill"><span class="dot"></span>Runs on your device</span>
       <button id="themeToggle" class="icon-btn" type="button" aria-label="Toggle colour theme">
         <svg class="ic-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
         <svg class="ic-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M2 12h2.5M19.5 12H22M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg>
@@ -561,9 +562,7 @@
 <main>
   <!-- HERO -->
   <section id="heroSection" class="hero">
-    <span class="kicker"><i></i>Worksheet studio</span>
-    <h1>Slice. Space. <em>Solve.</em></h1>
-    <p class="lead">Drop in a past paper, textbook page or screenshot. Spacerr finds every question and part, keeps diagrams whole, and lays out an A4 sheet that is ready to print, with room to think.</p>
+    <p class="lead">Spacerr turns a past paper or a screenshot into a printable A4 sheet. It cuts out each question and adds space for your answer.</p>
 
     <div id="dropZone" class="drop glass" role="button" tabindex="0" aria-label="Upload a pdf or image">
       <input id="fileInput" type="file" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp,image/gif,image/bmp" hidden>
@@ -571,7 +570,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0L7 9m5-5l5 5M4 17v1.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V17"/></svg>
       </div>
       <h2>Drop a pdf or screenshot</h2>
-      <p class="sub">or press ⌘V / Ctrl+V to paste from your clipboard</p>
+      <p class="sub">or press Ctrl+V to paste</p>
       <div class="row">
         <button id="chooseBtn" class="btn btn-primary" type="button">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0l-4-4m4 4l4-4M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/></svg>
@@ -582,13 +581,7 @@
           Paste
         </button>
       </div>
-      <p class="hint">pdf, png, jpg or webp. Files never leave your device</p>
-    </div>
-
-    <div class="features">
-      <span>Private by design</span>
-      <span>Smart question split</span>
-      <span>Spaced A4 sheets</span>
+      <p class="hint">pdf, png, jpg or webp</p>
     </div>
   </section>
 
@@ -618,14 +611,13 @@
     <div class="workspace">
       <aside class="controls">
         <div class="panel glass">
-          <h3 class="eyebrow"><b>01</b> Question splitting</h3>
+          <h3 class="eyebrow">Question splitting</h3>
           <div id="pageRangeField">
             <label class="field-label" for="pageRangeInput">Pages to scan</label>
             <div class="row-gap">
               <input id="pageRangeInput" class="input mono" type="text" value="all" placeholder="all or 1 to 4" autocomplete="off" spellcheck="false">
               <button id="rescanBtn" class="btn btn-ghost btn-sm" type="button">Scan</button>
             </div>
-            <p class="hint">For example <code>all</code> or <code>1 to 4</code>.</p>
           </div>
           <div class="divider"></div>
           <div class="toggle-row">
@@ -635,16 +627,16 @@
         </div>
 
         <div class="panel glass">
-          <h3 class="eyebrow"><b>02</b> Space and paper</h3>
+          <h3 class="eyebrow">Space and paper</h3>
           <div class="field-label">
             <label for="mmSlider">Room per mark</label>
             <output id="mmValue">22 mm</output>
           </div>
           <input id="mmSlider" type="range" min="10" max="45" step="1" value="22" aria-label="Millimetres of working space per mark">
           <div class="scale-marks"><span>compact</span><span>standard</span><span>generous</span></div>
-          <p class="hint">Marks come from the paper when they are shown. Questions without marks get 35 mm plus space for keywords like draw or explain.</p>
+          <p class="hint">Marks come from the paper. Questions without marks use 35 mm plus space for keywords.</p>
           <div class="divider"></div>
-          <div class="field-label"><span>Writing paper</span></div>
+          <div class="field-label"><span>Paper style</span></div>
           <div id="paperGroup" class="papers" role="group" aria-label="Writing paper style">
             <button class="paper" type="button" data-paper="dots" aria-pressed="true"><span class="swatch"></span>Dotted grid</button>
             <button class="paper" type="button" data-paper="squares" aria-pressed="false"><span class="swatch"></span>5 mm squares</button>
@@ -656,7 +648,6 @@
         <div class="cta">
           <div class="stats">
             <div class="stat"><span>Slices</span><strong id="sumCount">0</strong></div>
-            <div class="stat"><span>Marks</span><strong id="sumMarks">0</strong></div>
           </div>
           <div id="genWrap" hidden>
             <div class="gen"><span id="genLabel">Building pages…</span><span id="genPct">0%</span></div>
@@ -667,7 +658,6 @@
             Download spaced pdf
           </button>
           <button id="previewBtn" class="preview" type="button" hidden>Open pdf in a new tab</button>
-          <p class="note">A4, crisp crops, your paper style</p>
         </div>
       </aside>
 
@@ -683,20 +673,19 @@
         <div id="emptyState" class="empty card" hidden>
           <div class="drop-orb" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></div>
           <b>No questions found</b>
-          <p>Check the page range, or load a clearer pdf or screenshot. You can also adjust how the page is split in the panel.</p>
+          <p>Check the page range or load a clearer file.</p>
         </div>
       </section>
     </div>
   </section>
 </main>
 
-<footer class="site">Spacerr. Slice, space, solve. &nbsp;&nbsp; <b>Made by Mayukhjit Chakraborty</b></footer>
-
 <div id="toastWrap" class="toasts" aria-live="polite"></div>
 
 <!-- engines -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@pdf-lib/fontkit@1.1.1/dist/fontkit.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 <script>
 (function () {
@@ -718,12 +707,12 @@
 
   const els = {};
   [
-    'themeToggle', 'heroSection', 'dropZone', 'fileInput', 'chooseBtn', 'pasteBtn',
+    'themeToggle', 'brandLink', 'heroSection', 'dropZone', 'fileInput', 'chooseBtn', 'pasteBtn',
     'studioSection', 'fileBadge', 'fileName', 'fileMeta', 'changeFileBtn',
     'scanBanner', 'scanText', 'scanPct', 'scanBar',
     'pageRangeField', 'pageRangeInput', 'rescanBtn', 'splitSubpartsToggle',
     'mmSlider', 'mmValue', 'paperGroup',
-    'sumCount', 'sumMarks', 'genBtn', 'genWrap', 'genLabel', 'genPct', 'genBar', 'previewBtn',
+    'sumCount', 'genBtn', 'genWrap', 'genLabel', 'genPct', 'genBar', 'previewBtn',
     'slicesCount', 'selectAllBtn', 'sliceList', 'emptyState', 'toastWrap'
   ].forEach((id) => { els[id] = $(id); });
 
@@ -745,6 +734,8 @@
     seq: 0,
     ocrWorker: null,
     ocrCtx: null,
+    ocrProg: null,
+    ocrLock: Promise.resolve(),
     lastUrl: null,
     generating: false
   };
@@ -771,12 +762,26 @@
     setTimeout(() => { el.classList.remove('in'); setTimeout(() => el.remove(), 380); }, 4000);
   }
 
+  let scanShown = false, scanPctNow = 0;
   function scanUI(show, text, pct) {
-    els.scanBanner.hidden = !show;
-    if (!show) return;
+    if (!show) {
+      els.scanBanner.hidden = true;
+      scanShown = false;
+      scanPctNow = 0;
+      return;
+    }
+    if (!scanShown) {
+      scanShown = true;
+      scanPctNow = 0;
+      els.scanBar.style.width = '0%';
+      els.scanPct.textContent = '0%';
+    }
+    els.scanBanner.hidden = false;
     if (text) els.scanText.textContent = text;
     if (typeof pct === 'number') {
       const p = clamp(pct, 0, 100);
+      if (p < scanPctNow) return; // the bar only moves forward
+      scanPctNow = p;
       els.scanPct.textContent = Math.round(p) + '%';
       els.scanBar.style.width = p + '%';
     }
@@ -1057,18 +1062,12 @@
     return out;
   }
 
-  async function ocrLines(pageNum, entry) {
+  async function ocrLines(pageNum, entry, onProg) {
     if (!window.Tesseract) throw new Error('Text recognition engine did not load.');
-    scanUI(true, state.ocrWorker ? 'Reading page ' + pageNum + '…' : 'Loading text recognition engine…', 6);
     if (!state.ocrWorker) {
       state.ocrWorker = await Tesseract.createWorker('eng', 1, {
         logger: (m) => {
-          if (!state.ocrCtx) return;
-          if (m.status === 'recognizing text') {
-            scanUI(true, 'Reading page ' + state.ocrCtx.pageNum + '…', state.ocrCtx.base + m.progress * 80);
-          } else if (m.status && m.status.indexOf('loading') === 0) {
-            scanUI(true, 'Loading text recognition engine…', 4);
-          }
+          if (m.status === 'recognizing text' && state.ocrProg) state.ocrProg(clamp(m.progress || 0, 0, 1));
         }
       });
     }
@@ -1097,8 +1096,10 @@
       cx.putImageData(img, 0, 0);
     } catch (e) { /* keep the plain copy */ }
 
-    state.ocrCtx = { pageNum, base: 0 };
+    state.ocrCtx = { pageNum };
+    state.ocrProg = onProg || null;
     try {
+      if (onProg) onProg(0.02);
       const res = await state.ocrWorker.recognize(c, {}, { blocks: true, text: true });
       const data = res && res.data ? res.data : {};
       let raw = [];
@@ -1117,12 +1118,13 @@
       return orderRows(lines);
     } finally {
       state.ocrCtx = null;
+      state.ocrProg = null;
     }
   }
 
-  async function getPageLines(pageNum) {
+  async function getPageLines(pageNum, entry, onProg) {
     if (state.lines.has(pageNum)) return state.lines.get(pageNum);
-    const entry = await ensurePage(pageNum);
+    if (!entry) entry = await ensurePage(pageNum);
     let lines = [];
     if (state.sourceType === 'pdf' && state.pdfDoc) {
       try { lines = await extractPdfLines(pageNum, entry); } catch (e) { lines = []; }
@@ -1130,8 +1132,11 @@
     // No text layer, or only a few stray characters (a scanned page): read it with OCR.
     const chars = lines.reduce((n, l) => n + l.text.length, 0);
     if (lines.length < 2 || chars < 30) {
+      // One recognition worker reads one page at a time, so the pages wait in a queue.
+      const run = state.ocrLock.then(() => ocrLines(pageNum, entry, onProg));
+      state.ocrLock = run.catch(() => {}).then(() => {});
       try {
-        const ocr = await ocrLines(pageNum, entry);
+        const ocr = await run;
         if (ocr.length > lines.length) lines = ocr;
       } catch (err) {
         console.warn('OCR failed', err);
@@ -1550,6 +1555,7 @@
   /* ============================================================
      Scan flow
      ============================================================ */
+  const MAX_AUTO_PAGES = 50;
   function parseRange(str, total) {
     const all = Array.from({ length: total }, (_, i) => i + 1);
     const s = String(str || '').trim().toLowerCase().replace(/[\u2013\u2014]/g, '-').replace(/\bto\b/g, '-');
@@ -1571,38 +1577,71 @@
     return set.size ? Array.from(set).sort((a, b) => a - b) : all;
   }
 
+  const SCAN_WORKERS = 3;
   async function scan() {
     if (!state.pdfDoc && state.sourceType === 'pdf') return;
     if (state.sourceType === 'pdf' && state.totalPages === 0) return;
     const token = ++state.scanToken;
     const pages = state.sourceType === 'image' ? [1] : parseRange(els.pageRangeInput.value, state.totalPages);
-    scanUI(true, 'Reading document…', 2);
+    const total = pages.length;
+    scanUI(false);
+    scanUI(true, 'Reading page 1 of ' + total + '…', 1);
     try {
+      // Render and read several pages at once. Slice building stays in page order below.
+      const prepared = new Array(total);
+      const fracs = new Array(total).fill(0);
+      let next = 0, done = 0;
+      const report = () => {
+        let sum = done;
+        for (let j = 0; j < total; j++) if (prepared[j] == null) sum += fracs[j];
+        scanUI(true, 'Reading page ' + Math.min(total, done + 1) + ' of ' + total + '…', 2 + (sum / total) * 93);
+      };
+      const worker = async () => {
+        while (token === state.scanToken) {
+          const my = next++;
+          if (my >= total) return;
+          const pageNum = pages[my];
+          const entry = await ensurePage(pageNum);
+          if (token !== state.scanToken) return;
+          const lines = await getPageLines(pageNum, entry, (f) => {
+            if (token !== state.scanToken) return;
+            fracs[my] = clamp(f, 0, 1) * 0.98;
+            report();
+          });
+          if (token !== state.scanToken) return;
+          prepared[my] = { pageNum, entry, lines };
+          fracs[my] = 0;
+          done++;
+          report();
+        }
+      };
+      const workers = [];
+      for (let w = 0; w < Math.min(SCAN_WORKERS, total); w++) workers.push(worker());
+      await Promise.all(workers);
+      if (token !== state.scanToken) return;
+
+      scanUI(true, 'Finding questions…', 96);
+      await frame();
       const all = [];
       const carry = { main: '', lastNum: 0 };
-      for (let k = 0; k < pages.length; k++) {
+      for (let k = 0; k < total; k++) {
         if (token !== state.scanToken) return;
-        const pageNum = pages[k];
-        const share = (k / pages.length) * 60;
-        scanUI(true, `Rendering page ${pageNum}…`, 4 + share);
-        const entry = await ensurePage(pageNum);
-        if (token !== state.scanToken) return;
-        scanUI(true, `Finding questions on page ${pageNum}…`, 56 + share);
-        await frame();
-        const lines = await getPageLines(pageNum);
-        if (token !== state.scanToken) return;
-        scanUI(true, `Building slices for page ${pageNum}…`, 18 + share);
-        await tick();
-        const res = buildPageSlices(pageNum, lines, entry, carry);
+        const p = prepared[k];
+        if (!p) continue;
+        const res = buildPageSlices(p.pageNum, p.lines, p.entry, carry);
         carry.main = res.main;
         carry.lastNum = res.lastNum;
         for (const s of res.slices) all.push(s);
+        scanUI(true, 'Finding questions…', 96 + ((k + 1) / total) * 4);
+        if (k % 3 === 2) await tick();
       }
       if (token !== state.scanToken) return;
       state.slices = all;
       renderSlices();
+      scanUI(true, 'Done', 100);
+      await new Promise((r) => setTimeout(r, 260));
       if (all.length) {
-        toast(`Found ${all.length} slice${all.length === 1 ? '' : 's'} on ${pages.length} page${pages.length === 1 ? '' : 's'}.`, 'ok');
+        toast(`Found ${all.length} slice${all.length === 1 ? '' : 's'} on ${total} page${total === 1 ? '' : 's'}.`, 'ok');
       } else {
         toast('No text found. Try a clearer file or another page range.', 'err');
       }
@@ -1726,9 +1765,17 @@
                 '<input type="number" inputmode="numeric" min="0" max="40" step="1" value="' + (Number(s.marks) || 0) + '" data-act="marks-set" aria-label="Marks">' +
                 '<button type="button" data-act="marks-inc" aria-label="Increase marks">+</button>' +
               '</div>') +
+            '<button type="button" class="tbtn" data-act="edit" title="Change the question number, title or type">Edit</button>' +
             '<button type="button" class="tbtn" data-act="split-mid" title="Split this slice in the middle">Split</button>' +
             '<button type="button" class="tbtn danger" data-act="delete" title="Delete this slice" aria-label="Delete slice">✕</button>' +
           '</div>' +
+        '</div>' +
+        '<div class="edit-row" hidden>' +
+          '<input class="input mono" type="text" data-act="label-set" value="' + esc(s.label) + '" aria-label="Question number or title" spellcheck="false" autocomplete="off">' +
+          '<select class="input" data-act="type-set" aria-label="Slice type">' +
+            '<option value="part"' + (s.isStem ? '' : ' selected') + '>Question or part</option>' +
+            '<option value="stem"' + (s.isStem ? ' selected' : '') + '>Question stem</option>' +
+          '</select>' +
         '</div>' +
         cropHtml(s) +
       '</article>'
@@ -1747,14 +1794,12 @@
   }
 
   function updateSummary() {
-    let n = 0, m = 0;
+    let n = 0;
     for (const s of state.slices) {
       if (!s.enabled) continue;
       n++;
-      if (!s.isStem) m += Number(s.marks) || 0;
     }
     els.sumCount.textContent = n;
-    els.sumMarks.textContent = m;
     els.genBtn.disabled = n === 0 || state.generating;
     els.selectAllBtn.textContent = state.slices.some((s) => s.enabled) ? 'Deselect all' : 'Select all';
   }
@@ -1815,6 +1860,14 @@
       state.slices.splice(idx, 1);
       renderSlices();
       toast('Slice deleted.', 'info');
+    } else if (act === 'edit') {
+      const row = card.querySelector('.edit-row');
+      if (!row) return;
+      row.hidden = !row.hidden;
+      if (!row.hidden) {
+        const inp = row.querySelector('[data-act="label-set"]');
+        if (inp) { inp.focus(); inp.select(); }
+      }
     }
   });
 
@@ -1894,6 +1947,21 @@
       s.marks = clamp(Math.round(Number(t.value) || 0), 0, 40);
       t.value = s.marks;
       scheduleRooms();
+    } else if (act === 'label-set') {
+      const v = String(t.value || '').replace(/\s+/g, ' ').trim();
+      if (!v) { t.value = s.label; return; }
+      s.base = v;
+      s.seg = '';
+      s.label = v;
+      const badge = card.querySelector('.badge');
+      if (badge) badge.textContent = v;
+    } else if (act === 'type-set') {
+      s.isStem = t.value === 'stem';
+      if (s.isStem) { s.marks = 0; s.hint = 0; }
+      renderSlices();
+      const again = els.sliceList.children[state.slices.indexOf(s)];
+      const row = again && again.querySelector('.edit-row');
+      if (row) row.hidden = false;
     }
   });
 
@@ -1940,12 +2008,46 @@
      PDF generation
      ============================================================ */
   const A4_W = 595.28, A4_H = 841.89, MM = 2.83465;
+  const PDF_FONT_SERIF = 'https://raw.githubusercontent.com/google/fonts/main/ofl/instrumentserif/InstrumentSerif-Regular.ttf';
+  const PDF_FONT_SERIF_ITALIC = 'https://raw.githubusercontent.com/google/fonts/main/ofl/instrumentserif/InstrumentSerif-Italic.ttf';
+
+  async function fetchPdfFont(url) {
+    try {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 7000);
+      const res = await fetch(url, { signal: ctl.signal });
+      clearTimeout(timer);
+      if (!res.ok) return null;
+      return new Uint8Array(await res.arrayBuffer());
+    } catch (e) { return null; }
+  }
 
   async function generatePdf() {
     if (state.generating) return;
     const active = state.slices.filter((s) => s.enabled);
     if (!active.length) return;
     if (!window.PDFLib) { toast('The pdf builder did not load. Check your connection and reload.', 'err'); return; }
+
+    // Pair every part with its question stem, so the stem prints again on each part.
+    const stemKey = (label) => String(label || '').replace(/\s*stem\s*$/i, '').trim().split(/\s+/)[0] || '';
+    const stemForPart = (part) => {
+      if (!part || part.isStem) return null;
+      const key = stemKey(part.label);
+      if (!key) return null;
+      for (const x of state.slices) {
+        if (!x.isStem || !x.enabled) continue;
+        if (stemKey(x.label) === key) return x;
+      }
+      return null;
+    };
+    const repeatStem = new Map();
+    const usedStems = new Set();
+    for (const s of active) {
+      if (s.isStem) continue;
+      const st = stemForPart(s);
+      if (st) { repeatStem.set(s.id, st); usedStems.add(st.id); }
+    }
+    const list = active.filter((s) => !(s.isStem && usedStems.has(s.id)));
 
     state.generating = true;
     updateSummary();
@@ -1956,14 +2058,21 @@
     try {
       const { PDFDocument, rgb, StandardFonts } = PDFLib;
       const doc = await PDFDocument.create();
-      const font = await doc.embedFont(StandardFonts.Helvetica);
-      const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+      let serif = await doc.embedFont(StandardFonts.TimesRoman);
+      let serifItalic = await doc.embedFont(StandardFonts.TimesRomanItalic);
+      const sans = await doc.embedFont(StandardFonts.Helvetica);
+      if (window.fontkit) {
+        try {
+          doc.registerFontkit(window.fontkit);
+          const [sb, ib] = await Promise.all([fetchPdfFont(PDF_FONT_SERIF), fetchPdfFont(PDF_FONT_SERIF_ITALIC)]);
+          if (sb) serif = await doc.embedFont(sb, { subset: true });
+          if (ib) serifItalic = await doc.embedFont(ib, { subset: true });
+        } catch (e) { /* keep the built in serif */ }
+      }
       const stemName = state.fileName.replace(/\.[a-z0-9]+$/i, '') || 'worksheet';
-      const printName = winAnsi(stemName);
-      doc.setTitle(winAnsi(stemName + ' spaced worksheet'));
-      doc.setCreator('Spacerr');
+      doc.setTitle(winAnsi(stemName + ' worksheet'));
 
-      const MX = 36, MT = 36, MB = 38, CW = A4_W - MX * 2, BOTTOM = A4_H - MB;
+      const MX = 46, MT = 46, MB = 42, CW = A4_W - MX * 2, BOTTOM = A4_H - MB;
       const imgCache = new Map();
       const gridCache = new Map();
 
@@ -1993,7 +2102,7 @@
       const embedGrid = async (style, w, h) => {
         const key = style + ':' + Math.round(w) + ':' + Math.round(h);
         if (gridCache.has(key)) return gridCache.get(key);
-        const k = 2.5;
+        const k = 3;
         const c = document.createElement('canvas');
         c.width = Math.max(2, Math.round(w * k));
         c.height = Math.max(2, Math.round(h * k));
@@ -2002,8 +2111,8 @@
         cx.fillRect(0, 0, c.width, c.height);
         const step = 5 * MM * k;
         if (style === 'dots') {
-          cx.fillStyle = '#b4bbca';
-          const r = 1.6;
+          cx.fillStyle = '#a9b1c1';
+          const r = 1.5;
           for (let gx = step; gx < c.width - 2; gx += step) {
             for (let gy = step; gy < c.height - 2; gy += step) {
               cx.beginPath();
@@ -2012,15 +2121,15 @@
             }
           }
         } else if (style === 'squares') {
-          cx.strokeStyle = '#d3d8e4';
-          cx.lineWidth = 1;
+          cx.strokeStyle = '#d2d8e3';
+          cx.lineWidth = 1.2;
           cx.beginPath();
           for (let gx = step; gx < c.width; gx += step) { cx.moveTo(gx, 0); cx.lineTo(gx, c.height); }
           for (let gy = step; gy < c.height; gy += step) { cx.moveTo(0, gy); cx.lineTo(c.width, gy); }
           cx.stroke();
         } else if (style === 'lines') {
-          cx.strokeStyle = '#cdd3e0';
-          cx.lineWidth = 1;
+          cx.strokeStyle = '#ccd3df';
+          cx.lineWidth = 1.2;
           cx.beginPath();
           const ls = 8 * MM * k;
           for (let gy = ls; gy < c.height; gy += ls) { cx.moveTo(4 * k, gy); cx.lineTo(c.width - 4 * k, gy); }
@@ -2036,9 +2145,8 @@
       let pageNo = 1;
       let top = MT;
       const footer = (pg, n) => {
-        pg.drawText(winAnsi('Spacerr: ' + printName), { x: MX, y: 20, size: 7, font, color: rgb(0.55, 0.57, 0.64) });
         const ns = String(n);
-        pg.drawText(ns, { x: A4_W - MX - font.widthOfTextAtSize(ns, 7), y: 20, size: 7, font, color: rgb(0.55, 0.57, 0.64) });
+        pg.drawText(ns, { x: (A4_W - sans.widthOfTextAtSize(ns, 7.5)) / 2, y: 24, size: 7.5, font: sans, color: rgb(0.62, 0.64, 0.70) });
       };
       footer(page, 1);
       const newPage = () => {
@@ -2048,74 +2156,115 @@
         footer(page, pageNo);
       };
 
-      for (let i = 0; i < active.length; i++) {
-        const s = active[i];
-        setGen('Setting ' + s.label + '…', 4 + (i / active.length) * 90);
+      for (let i = 0; i < list.length; i++) {
+        const s = list[i];
+        setGen('Setting ' + s.label + '…', 4 + (i / list.length) * 90);
         await tick();
 
+        const headH = 27;
+        const gap = 14;
+        const padImg = 9;
+        const lift = 12;
+        const CH = BOTTOM - MT;
+        const stem = repeatStem.get(s.id) || null;
         // --- slice image: always centred, at the same scale as the page, even after side cropping ---
         const im = await embedSlice(s);
-        let drawW = CW * im.frac, drawH = drawW * (im.h / im.w);
-        const capH = (BOTTOM - MT) * 0.66;
-        if (drawH > capH) { const k = capH / drawH; drawW *= k; drawH *= k; }
+        const sim = stem ? await embedSlice(stem) : null;
+        const sizeFor = (x) => { const w = CW * x.frac; return { w, h: w * (x.h / x.w) }; };
+        const partSize = sizeFor(im);
+        const stemSize = sim ? sizeFor(sim) : null;
+        const heads = stem ? headH * 2 + lift : headH;
+        const reqWork = s.isStem ? 0 : spaceFor(s) * MM;
+        const hasSpace = !s.isStem && reqWork > 0;
+        const reserve = hasSpace ? Math.min(reqWork, CH * 0.42) : gap;
+        const imgRoom = Math.max(40, CH - heads - (hasSpace ? padImg : 0) - reserve);
 
-        const headH = 17;
-        const gap = s.isStem ? 12 : 18;
-        const padImg = s.isStem ? 0 : 6;
-        let workH = s.isStem ? 0 : spaceFor(s) * MM;
-        const hasSpace = !s.isStem && workH > 0;
-        const maxWork = BOTTOM - MT - headH - drawH - padImg - gap;
-        if (workH > maxWork) workH = Math.max(28, maxWork);
-        const blockH = headH + drawH + (hasSpace ? padImg + workH : 0) + gap;
+        // Keep the repeated stem short, so the part and its working space stay on one page.
+        if (stemSize) {
+          const cap = imgRoom * 0.34;
+          if (stemSize.h > cap) { const k = cap / stemSize.h; stemSize.w *= k; stemSize.h *= k; }
+        }
+        const partCap = imgRoom * (stem ? 0.66 : (hasSpace ? 0.9 : 1));
+        if (partSize.h > partCap) { const k = partCap / partSize.h; partSize.w *= k; partSize.h *= k; }
+        if (stemSize && stemSize.h + partSize.h > imgRoom) {
+          const k = imgRoom / (stemSize.h + partSize.h);
+          stemSize.w *= k; stemSize.h *= k;
+          partSize.w *= k; partSize.h *= k;
+        }
 
-        // keep a stem on the same page as its first part when there is room
+        // The working area always runs to the bottom of the page. A new page starts
+        // when the room chosen for this question cannot fit under its image.
+        const stemH = stemSize ? stemSize.h + lift : 0;
+        const blockH = heads + stemH + partSize.h + (hasSpace ? padImg + Math.min(reqWork, imgRoom) : 0) + gap;
+
+        // keep a lone stem on the same page as the next slice when there is room
         let look = 0;
         if (s.isStem) {
-          const n = active[i + 1];
+          const n = list[i + 1];
           const ne = n ? state.pages.get(n.pageNum) : null;
-          if (n && ne) look = Math.min(170, headH + CW * ((n.bottomY - n.topY) / ne.width) + 28);
+          if (n && ne) {
+            const nh = CW * ((n.bottomY - n.topY) / ne.width);
+            const nw = n.isStem ? 0 : Math.min(spaceFor(n) * MM, 120);
+            look = Math.min(300, headH + nh + nw + 40);
+          }
         }
         if (top > MT + 4 && top + blockH + look > BOTTOM) newPage();
 
-        // --- title row ---
-        page.drawText(winAnsi(s.label), {
-          x: MX, y: A4_H - top - 10.5, size: 9.2, font: bold,
-          color: s.isStem ? rgb(0.33, 0.36, 0.44) : rgb(0.25, 0.22, 0.82)
-        });
-        const marksN = Number(s.marks) || 0;
-        const right = s.isStem ? 'Stem' : (marksN > 0 ? marksN + ' mark' + (marksN === 1 ? '' : 's') : '');
-        if (right) {
-          page.drawText(winAnsi(right), {
-            x: MX + CW - font.widthOfTextAtSize(winAnsi(right), 8), y: A4_H - top - 10, size: 8, font,
-            color: rgb(0.52, 0.55, 0.62)
+        const drawHead = (label, italic, marksN) => {
+          page.drawText(winAnsi(label), {
+            x: MX, y: A4_H - top - 15, size: 15, font: italic ? serifItalic : serif,
+            color: rgb(0.07, 0.08, 0.11)
           });
+          const right = (!italic && marksN > 0) ? marksN + ' mark' + (marksN === 1 ? '' : 's') : '';
+          if (right) {
+            page.drawText(winAnsi(right), {
+              x: MX + CW - sans.widthOfTextAtSize(winAnsi(right), 7.8), y: A4_H - top - 14.2, size: 7.8, font: sans,
+              color: rgb(0.42, 0.45, 0.53)
+            });
+          }
+          page.drawLine({
+            start: { x: MX, y: A4_H - top - 21 }, end: { x: MX + CW, y: A4_H - top - 21 },
+            thickness: 0.6, color: rgb(0.82, 0.84, 0.89)
+          });
+          top += headH;
+        };
+
+        // --- question stem, printed again above every part ---
+        if (stem && stemSize) {
+          drawHead(stem.label, true, 0);
+          page.drawImage(sim.img, { x: MX + (CW - stemSize.w) / 2, y: A4_H - top - stemSize.h, width: stemSize.w, height: stemSize.h });
+          top += stemSize.h + lift;
         }
-        page.drawLine({
-          start: { x: MX, y: A4_H - top - 14.5 }, end: { x: MX + CW, y: A4_H - top - 14.5 },
-          thickness: 0.5, color: rgb(0.87, 0.89, 0.93)
-        });
-        top += headH;
+
+        // --- title row ---
+        const marksN = Number(s.marks) || 0;
+        drawHead(s.label, s.isStem, s.isStem ? 0 : marksN);
 
         // --- slice image ---
-        page.drawImage(im.img, { x: MX + (CW - drawW) / 2, y: A4_H - top - drawH, width: drawW, height: drawH });
-        top += drawH;
+        page.drawImage(im.img, { x: MX + (CW - partSize.w) / 2, y: A4_H - top - partSize.h, width: partSize.w, height: partSize.h });
+        top += partSize.h;
 
-        // --- working space ---
+        // --- working space: fills the rest of the page ---
         if (hasSpace) {
           top += padImg;
-          const gy = A4_H - top - workH;
-          page.drawRectangle({
-            x: MX, y: gy, width: CW, height: workH,
-            borderColor: rgb(0.86, 0.88, 0.92), borderWidth: 0.55,
-            color: state.gridStyle === 'blank' ? undefined : rgb(1, 1, 1)
-          });
-          if (state.gridStyle !== 'blank' && workH > 8) {
-            const gim = await embedGrid(state.gridStyle, CW - 2.4, workH - 2.4);
-            page.drawImage(gim, { x: MX + 1.2, y: gy + 1.2, width: CW - 2.4, height: workH - 2.4 });
+          const gh = BOTTOM - top;
+          if (gh > 4) {
+            const gy = A4_H - top - gh;
+            page.drawRectangle({
+              x: MX, y: gy, width: CW, height: gh,
+              borderColor: rgb(0.82, 0.85, 0.90), borderWidth: 0.6,
+              color: rgb(1, 1, 1)
+            });
+            if (state.gridStyle !== 'blank' && gh > 20) {
+              const inset = 1.4;
+              const gim = await embedGrid(state.gridStyle, CW - inset * 2, gh - inset * 2);
+              page.drawImage(gim, { x: MX + inset, y: gy + inset, width: CW - inset * 2, height: gh - inset * 2 });
+            }
           }
-          top += workH;
+          top = BOTTOM;
+        } else {
+          top += gap;
         }
-        top += gap;
       }
 
       setGen('Finishing PDF…', 98);
@@ -2156,6 +2305,8 @@
     state.thumbs.clear();
     state.slices = [];
     state.ocrCtx = null;
+    state.ocrProg = null;
+    state.ocrLock = Promise.resolve();
     if (state.lastUrl) { URL.revokeObjectURL(state.lastUrl); state.lastUrl = null; }
     if (state.pdfDoc) {
       try { const d = state.pdfDoc; state.pdfDoc = null; if (d.destroy) d.destroy().catch(() => {}); } catch (e) { state.pdfDoc = null; }
@@ -2171,6 +2322,13 @@
     scanUI(false);
     resetDoc();
   }
+
+  els.brandLink.addEventListener('click', (ev) => {
+    ev.preventDefault();
+    if (state.generating) return;
+    if (!els.studioSection.hidden) backToHero();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
 
   function loadImage(src) {
     return new Promise((res, rej) => {
@@ -2212,9 +2370,9 @@
         state.totalPages = doc.numPages;
         els.pageRangeField.hidden = false;
         els.fileMeta.textContent = doc.numPages + ' page' + (doc.numPages === 1 ? '' : 's') + ', ready';
-        if (doc.numPages > 10) {
-          els.pageRangeInput.value = '1 to 4';
-          toast('This pdf has ' + doc.numPages + ' pages. Scanning pages 1 to 4 first. You can change the range anytime.', 'info');
+        if (doc.numPages > MAX_AUTO_PAGES) {
+          els.pageRangeInput.value = '1 to ' + MAX_AUTO_PAGES;
+          toast('This pdf has ' + doc.numPages + ' pages. Spacerr will read the first ' + MAX_AUTO_PAGES + ' pages. Type a range like 51 to 60 to read more.', 'info');
         } else {
           els.pageRangeInput.value = 'all';
         }
