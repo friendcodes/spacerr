@@ -19,6 +19,8 @@ Scanned papers and images are read with OCR, so photographed pages work too. Lon
 
 Large files are fine too. Spacerr reads the first 200 pages by default. For a bigger paper, type a range such as `51 to 120` or `201 to end` in the page range box.
 
+Textbooks and revision guides work too. Spacerr skips pages that hold only text or worked examples, and it keeps the numbered questions. When a book restarts numbering at 1 for a new exercise, Spacerr starts a new question set there.
+
 ## Privacy
 
 All work happens in your browser. Your files are not uploaded to a server. Nothing is saved or shared.
@@ -36,3 +38,5 @@ The page loads these libraries from public CDNs: pdf.js, pdf-lib, fontkit and te
 ## Files
 
 - `index.html`: the complete app (page, styles and logic).
+
+Made by Mayukhjit Chakraborty.
