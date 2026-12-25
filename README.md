@@ -15,7 +15,9 @@ Spacerr is 100% free. There is no premium plan, no account, no trial and no payw
 3. Check the question slices. Click a question to split it. Drag the edges to crop. Click the box to turn a slice off or on.
 4. Pick the paper style, then download the pdf or open it in a new tab.
 
-Scanned papers and images are read with OCR, so photographed pages work too.
+Scanned papers and images are read with OCR, so photographed pages work too. Long scans are read with several OCR workers at the same time.
+
+Large files are fine too. Spacerr reads the first 200 pages by default. For a bigger paper, type a range such as `51 to 120` or `201 to end` in the page range box.
 
 ## Privacy
 
@@ -34,3 +36,5 @@ The page loads these libraries from public CDNs: pdf.js, pdf-lib, fontkit and te
 ## Files
 
 - `index.html`: the complete app (page, styles and logic).
+
+Made by Mayukhjit Chakraborty.
