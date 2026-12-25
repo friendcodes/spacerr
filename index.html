@@ -732,10 +732,9 @@
     slices: [],
     scanToken: 0,
     seq: 0,
-    ocrWorker: null,
+    ocrSlots: [],
+    ocrWanted: 1,
     ocrCtx: null,
-    ocrProg: null,
-    ocrLock: Promise.resolve(),
     lastUrl: null,
     generating: false
   };
@@ -808,13 +807,22 @@
   /* ============================================================
      Page rendering, ink profile, text extraction
      ============================================================ */
+  // Large files render a little smaller, so hundreds of pages still fit in memory.
+  function scanTargetWidth() {
+    const n = Math.max(1, state.totalPages || 1);
+    if (n <= 40) return 1600;
+    if (n <= 80) return 1320;
+    if (n <= 140) return 1080;
+    return 920;
+  }
+
   async function ensurePage(pageNum) {
     if (state.pages.has(pageNum)) return state.pages.get(pageNum);
     if (state.sourceType !== 'pdf' || !state.pdfDoc) throw new Error('No document loaded.');
     const page = await state.pdfDoc.getPage(pageNum);
     const base = page.getViewport({ scale: 1 });
     // High enough for crisp crops, capped so memory stays small.
-    const scale = clamp(1600 / base.width, 1.4, 2.5);
+    const scale = clamp(scanTargetWidth() / base.width, 1.25, 2.5);
     const viewport = page.getViewport({ scale });
     const canvas = document.createElement('canvas');
     canvas.width = Math.floor(viewport.width);
@@ -989,12 +997,17 @@
     items.sort((a, b) => (a.top - b.top) || (a.x - b.x));
     const lines = [];
     for (const it of items) {
-      // Attach to a row that overlaps vertically (robust to mixed font sizes).
+      // Attach to a row that overlaps vertically and is close by on the page.
+      // Text far away on the same row (margin notes, other columns) stays on its own row.
       let row = null;
       for (let i = lines.length - 1; i >= 0 && i >= lines.length - 4; i--) {
         const ln = lines[i];
         const overlap = Math.min(ln.bottomY, it.bottom) - Math.max(ln.topY, it.top);
-        if (overlap > 0.35 * Math.max(it.h, ln.h)) { row = ln; break; }
+        const lh = Math.max(it.h, ln.h);
+        if (overlap <= 0.35 * lh) continue;
+        const gap = Math.max(it.x - ln.maxX, ln.minX - (it.x + it.w));
+        if (gap > lh * 6) continue;
+        row = ln; break;
       }
       if (row) {
         row.parts.push({ x: it.x, w: it.w, str: it.str });
@@ -1011,7 +1024,7 @@
         });
       }
     }
-    return lines
+    const rows = lines
       .sort((a, b) => (a.topY - b.topY) || (a.minX - b.minX))
       .map((ln) => {
         ln.parts.sort((a, b) => a.x - b.x);
@@ -1020,10 +1033,11 @@
         let marginMark = 0;
         for (const p of ln.parts) {
           const pt = p.str.trim();
-          // A bare number far right on the line is a mark tag, not part of the question text.
-          if (p.x > viewport.width * 0.55 && /^[\[\(|]?\s*\d{1,2}\s*(?:marks?)?\s*[\]\)|]?$/i.test(pt)) {
+          // A mark tag at the right edge of the question area is a mark, not question text.
+          // Numbers further right sit in the exam's margin box and are ignored.
+          if (p.x > viewport.width * 0.76 && p.x < viewport.width * 0.9 && /^[\[\(|]?\s*\d{1,2}\s*(?:marks?)?\s*[\]\)|]?$/i.test(pt)) {
             const v = parseInt(pt.replace(/\D/g, ''), 10);
-            if (v >= 1 && v <= 25) { marginMark = v; continue; }
+            if (v >= 1 && v <= 25) { marginMark += v; continue; }
           }
           if (end != null && p.x - end > ln.h * 0.28) text += ' ';
           text += p.str;
@@ -1033,8 +1047,25 @@
           text: text.replace(/\s+/g, ' ').trim(),
           minX: ln.minX, maxX: ln.maxX, topY: ln.topY, bottomY: ln.bottomY, marginMark
         };
-      })
-      .filter((l) => l.text);
+      });
+    // A mark on a line of its own belongs to the question line just above it.
+    const out = [];
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      if (!r.text) {
+        if (r.marginMark) {
+          let k = out.length - 1;
+          while (k >= 0 && out[k].minX > viewport.width * 0.9) k--; // skip margin box text
+          if (k >= 0) {
+            const prev = out[k];
+            if (r.topY - prev.bottomY < viewport.height * 0.05 + 40) prev.marginMark += r.marginMark;
+          }
+        }
+        continue;
+      }
+      out.push(r);
+    }
+    return out;
   }
 
   // Reading order: top to bottom, then left to right. Merge fragments on the same row.
@@ -1047,8 +1078,8 @@
       if (last) {
         const lh = Math.max(8, last.bottomY - last.topY);
         const overlap = Math.min(last.bottomY, l.bottomY) - Math.max(last.topY, l.topY);
-        if (overlap > 0.45 * Math.min(h, lh)) {
-          const gap = l.minX - last.maxX;
+        const gap = l.minX - last.maxX;
+        if (overlap > 0.45 * Math.min(h, lh) && gap < Math.min(h, lh) * 7) {
           last.text += (gap > Math.min(h, lh) * 0.35 ? ' ' : '') + l.text;
           last.minX = Math.min(last.minX, l.minX);
           last.maxX = Math.max(last.maxX, l.maxX);
@@ -1062,63 +1093,147 @@
     return out;
   }
 
+  // Several recognition workers read pages at the same time, so long scans finish sooner.
+  const OCR_MAX = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1));
+  async function acquireOcr() {
+    const want = clamp(state.ocrWanted || 1, 1, OCR_MAX);
+    if (state.ocrSlots.length < want) {
+      const slot = { busy: true, prog: null, worker: null, free: null, release: null, ready: null };
+      state.ocrSlots.push(slot);
+      slot.free = new Promise((r) => { slot.release = r; });
+      slot.ready = Tesseract.createWorker('eng', 1, {
+        logger: (m) => {
+          if (m.status === 'recognizing text' && slot.prog) slot.prog(clamp(m.progress || 0, 0, 1));
+        }
+      }).then((w) => { slot.worker = w; return w; });
+      return slot;
+    }
+    for (;;) {
+      const idle = state.ocrSlots.find((s) => !s.busy);
+      if (idle) {
+        idle.busy = true;
+        idle.free = new Promise((r) => { idle.release = r; });
+        return idle;
+      }
+      const busy = state.ocrSlots.filter((s) => s.busy && s.free);
+      if (!busy.length) { await tick(); continue; }
+      await Promise.race(busy.map((s) => s.free));
+    }
+  }
+  function releaseOcr(slot) {
+    slot.busy = false;
+    slot.prog = null;
+    if (slot.release) { const r = slot.release; slot.release = null; slot.free = null; r(); }
+  }
+
   async function ocrLines(pageNum, entry, onProg) {
     if (!window.Tesseract) throw new Error('Text recognition engine did not load.');
-    if (!state.ocrWorker) {
-      state.ocrWorker = await Tesseract.createWorker('eng', 1, {
-        logger: (m) => {
-          if (m.status === 'recognizing text' && state.ocrProg) state.ocrProg(clamp(m.progress || 0, 0, 1));
+    const slot = await acquireOcr();
+    try {
+      let worker = slot.worker;
+      if (!worker) {
+        try { worker = await slot.ready; }
+        catch (err) {
+          state.ocrSlots = state.ocrSlots.filter((s) => s !== slot);
+          releaseOcr(slot);
+          throw err;
         }
-      });
-    }
-    // Upscale and clean the page: bigger, higher-contrast text gives much better OCR.
-    const src = entry.canvas;
-    const targetW = 2000;
-    const k = targetW / src.width;
-    const c = document.createElement('canvas');
-    c.width = targetW;
-    c.height = Math.max(1, Math.round(entry.height * k));
-    const cx = c.getContext('2d', { willReadFrequently: true });
-    cx.fillStyle = '#ffffff';
-    cx.fillRect(0, 0, c.width, c.height);
-    cx.imageSmoothingEnabled = true;
-    cx.imageSmoothingQuality = 'high';
-    cx.drawImage(src, 0, 0, c.width, c.height);
-    try {
-      const img = cx.getImageData(0, 0, c.width, c.height);
-      const d = img.data;
-      for (let i = 0; i < d.length; i += 4) {
-        let g = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114;
-        g = (g - 128) * 1.45 + 152;
-        g = g < 0 ? 0 : g > 255 ? 255 : g;
-        d[i] = d[i + 1] = d[i + 2] = g;
       }
-      cx.putImageData(img, 0, 0);
-    } catch (e) { /* keep the plain copy */ }
+      // Upscale and clean the page: bigger, higher-contrast text gives much better OCR.
+      const targetW = 2000;
+      const c = document.createElement('canvas');
+      let direct = false;
+      if (entry.width < targetW * 0.62 && state.sourceType === 'pdf' && entry.page) {
+        // Very large files render pages smaller; read this page again at OCR resolution.
+        const p0 = entry.page.getViewport({ scale: 1 });
+        const vp = entry.page.getViewport({ scale: targetW / p0.width });
+        c.width = Math.floor(vp.width);
+        c.height = Math.floor(vp.height);
+        const cx0 = c.getContext('2d', { willReadFrequently: true });
+        cx0.fillStyle = '#ffffff';
+        cx0.fillRect(0, 0, c.width, c.height);
+        await entry.page.render({ canvasContext: cx0, viewport: vp }).promise;
+        direct = true;
+      }
+      if (!direct) {
+        const src = entry.canvas;
+        const k = targetW / src.width;
+        c.width = targetW;
+        c.height = Math.max(1, Math.round(entry.height * k));
+        const cx0 = c.getContext('2d', { willReadFrequently: true });
+        cx0.fillStyle = '#ffffff';
+        cx0.fillRect(0, 0, c.width, c.height);
+        cx0.imageSmoothingEnabled = true;
+        cx0.imageSmoothingQuality = 'high';
+        cx0.drawImage(src, 0, 0, c.width, c.height);
+      }
+      try {
+        // Blank the exam's right margin box ("Do not write outside the box"). OCR tends to
+        // join it to the first question line, and it is never part of a question.
+        const cx0 = c.getContext('2d');
+        cx0.fillStyle = '#ffffff';
+        cx0.fillRect(Math.floor(c.width * 0.85), 0, Math.ceil(c.width * 0.15), Math.floor(c.height * 0.22));
+      } catch (e) { /* ignore */ }
+      try {
+        const cx1 = c.getContext('2d', { willReadFrequently: true });
+        const img = cx1.getImageData(0, 0, c.width, c.height);
+        const d = img.data;
+        // Black text on white reads best. Pick the threshold from this page, so
+        // grey or uneven scans still work.
+        const hist = new Uint32Array(256);
+        for (let i = 0; i < d.length; i += 4) {
+          hist[Math.round(d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114)]++;
+        }
+        const total = d.length / 4;
+        let sum = 0;
+        for (let t = 0; t < 256; t++) sum += t * hist[t];
+        let sumB = 0, wB = 0, best = 128, bestVar = -1;
+        for (let t = 0; t < 256; t++) {
+          wB += hist[t];
+          if (!wB) continue;
+          const wF = total - wB;
+          if (!wF) break;
+          sumB += t * hist[t];
+          const mB = sumB / wB, mF = (sum - sumB) / wF;
+          const v = wB * wF * (mB - mF) * (mB - mF);
+          if (v > bestVar) { bestVar = v; best = t; }
+        }
+        const thr = clamp(best, 90, 200);
+        for (let i = 0; i < d.length; i += 4) {
+          const g = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114;
+          const b = g < thr ? 0 : 255;
+          d[i] = d[i + 1] = d[i + 2] = b;
+        }
+        cx1.putImageData(img, 0, 0);
+      } catch (e) { /* keep the plain copy */ }
 
-    state.ocrCtx = { pageNum };
-    state.ocrProg = onProg || null;
-    try {
-      if (onProg) onProg(0.02);
-      const res = await state.ocrWorker.recognize(c, {}, { blocks: true, text: true });
-      const data = res && res.data ? res.data : {};
-      let raw = [];
-      if (Array.isArray(data.lines) && data.lines.length) raw = data.lines;
-      else if (Array.isArray(data.blocks)) {
-        for (const b of data.blocks) for (const p of (b.paragraphs || [])) for (const l of (p.lines || [])) raw.push(l);
+      state.ocrCtx = { pageNum };
+      slot.prog = onProg || null;
+      try {
+        if (onProg) onProg(0.02);
+        const res = await worker.recognize(c, {}, { blocks: true, text: true });
+        const data = res && res.data ? res.data : {};
+        let raw = [];
+        if (Array.isArray(data.lines) && data.lines.length) raw = data.lines;
+        else if (Array.isArray(data.blocks)) {
+          for (const b of data.blocks) for (const p of (b.paragraphs || [])) for (const l of (p.lines || [])) raw.push(l);
+        }
+        const back = entry.width / c.width;
+        const lines = raw
+          .filter((l) => l && l.text && l.text.trim() && l.bbox && (l.confidence == null || l.confidence >= 25))
+          .map((l) => ({
+            text: l.text.replace(/\s+/g, ' ').trim()
+              .replace(/^\[\s*(\d{1,2})\s*m(?:a(?:r(?:k(?:s)?)?)?)?\s*$/i, '[$1 marks]')
+              .replace(/^\[\s*1{2,3}\s*$/, '[1 mark]'),
+            minX: l.bbox.x0 * back, maxX: l.bbox.x1 * back,
+            topY: l.bbox.y0 * back, bottomY: l.bbox.y1 * back
+          }));
+        return orderRows(lines);
+      } finally {
+        state.ocrCtx = null;
       }
-      const back = entry.width / c.width;
-      const lines = raw
-        .filter((l) => l && l.text && l.text.trim() && l.bbox && (l.confidence == null || l.confidence >= 25))
-        .map((l) => ({
-          text: l.text.replace(/\s+/g, ' ').trim(),
-          minX: l.bbox.x0 * back, maxX: l.bbox.x1 * back,
-          topY: l.bbox.y0 * back, bottomY: l.bbox.y1 * back
-        }));
-      return orderRows(lines);
     } finally {
-      state.ocrCtx = null;
-      state.ocrProg = null;
+      releaseOcr(slot);
     }
   }
 
@@ -1132,11 +1247,8 @@
     // No text layer, or only a few stray characters (a scanned page): read it with OCR.
     const chars = lines.reduce((n, l) => n + l.text.length, 0);
     if (lines.length < 2 || chars < 30) {
-      // One recognition worker reads one page at a time, so the pages wait in a queue.
-      const run = state.ocrLock.then(() => ocrLines(pageNum, entry, onProg));
-      state.ocrLock = run.catch(() => {}).then(() => {});
       try {
-        const ocr = await run;
+        const ocr = await ocrLines(pageNum, entry, onProg);
         if (ocr.length > lines.length) lines = ocr;
       } catch (err) {
         console.warn('OCR failed', err);
@@ -1153,7 +1265,7 @@
   const CHROME_RULES = [
     /^(?:pmt|physicsandmathstutor|mathsmadeeasy|save my exams)\b/i,
     /^this paper contains \d+ questions/i,
-    /^end of (?:paper|examination|question paper)/i,
+    /^end of (?:paper|examination|question paper|questions)\b/i,
     /^please turn over\b/i,
     /\bdo not (?:write|open|turn)\b/i,
     /\bblank page\b/i,
@@ -1166,7 +1278,20 @@
     /^(?:for\s+)?examiner(?:'|’)?s?\s+use\b/i,
     /^question\s+(?:number|marks?)\b/i,
     /^marked\s+by\b/i,
-    /^total\s+for\s+(?:this\s+)?paper\b/i
+    /^total\s+for\s+(?:this\s+)?paper\b/i,
+    /^answer.*\bspaces provided\b/i,
+    /^turn over for the next question\b/i,
+    /^question\s+\d+\s+continues\b/i,
+    /\bthere are no questions printed on this page\b/i,
+    /^turn over\s*[►▶»>]/i,
+    /\badditional page, if required\b/i,
+    /\bwrite the question numbers\b/i,
+    /^(?:question|number)$/i,
+    /\bfor confidentiality purposes\b/i,
+    /^each live examination\b/i,
+    /\bpermission to reproduce\b/i,
+    /\band aqa will be happy\b/i,
+    /^\*[A-Za-z0-9\/]+\*$/i
   ];
   const COVER_HEAD = /^(?:instructions?|information|advice|materials?|equipment|time allowed|duration|surname|forename|candidate(?:'|’)?s?\s+(?:name|number)|centre\s+(?:name|number)|read (?:these|this) instructions)\b/i;
   const COVER_CUE = /\b(?:candidate|centre)\s+(?:name|number|no)\b|\b(?:for\s+)?examiner(?:'|’)?s?\s+use\b|\banswer\s+(?:all|any)\s+(?:the\s+)?questions\b|\bdo not (?:write|open|turn)\b|\byou must not\b|\bthe number of marks\b|\bcalculator\b|\bdictionary\b/i;
@@ -1176,8 +1301,10 @@
     if (!t) return true;
     for (let i = 0; i < CHROME_RULES.length; i++) if (CHROME_RULES[i].test(t)) return true;
     if (line.topY < H * 0.045 && t.length < 70) return true;
-    if (line.bottomY > H * 0.962 && t.length < 90) return true;
+    if (line.bottomY > H * 0.945 && t.length < 90) return true;
     if (line.bottomY > H * 0.93 && /^\d{1,3}$/.test(t)) return true;
+    // Text in the narrow right margin belongs to the exam's margin box.
+    if (line.minX > W * 0.9 && t.length < 40) return true;
     return false;
   }
 
@@ -1196,12 +1323,69 @@
   const ROMAN_RANK = { i: 1, ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 7, viii: 8 };
 
   function subRank(token) {
+    if (/^\d+$/.test(token)) return 100 + parseInt(token, 10);
     return ROMAN_RANK[token] || token.charCodeAt(0);
   }
 
   function classifyAnchor(line, W) {
     const raw = line.text.trim();
     if (!raw) return null;
+    if (/^question\s+\d+\s+continues\b/i.test(raw)) return null;
+
+    // AQA science style numbers: "0 5", "0 5 . 3", "05.3" or ". 3" on its own line.
+    if (line.minX <= W * 0.44) {
+      let m = raw.match(/^(\d)\s+(\d)\s*\.\s*(\d{1,2})(?:\s+|$)/);
+      if (m) {
+        const num = parseInt(m[1], 10) * 10 + parseInt(m[2], 10);
+        const sub = parseInt(m[3], 10);
+        if (num >= 1 && num <= 60 && sub >= 1 && sub <= 40) {
+          return { type: 'scisub', num, label: 'Q' + num, rank: subRank(String(sub)), subLabel: '(' + sub + ')' };
+        }
+      }
+      m = raw.match(/^[0O]\s*([1-9])\s*\.\s*(\d{1,2})(?:\s+|$)/);
+      if (m) {
+        const num = parseInt(m[1], 10), sub = parseInt(m[2], 10);
+        if (num >= 1 && num <= 60 && sub >= 1 && sub <= 40) {
+          return { type: 'scisub', num, label: 'Q' + num, rank: subRank(String(sub)), subLabel: '(' + sub + ')' };
+        }
+      }
+      m = raw.match(/^[\.\u00b7]\s*(\d{1,2})\s*$/);
+      if (m && line.minX <= W * 0.2) {
+        const sub = parseInt(m[1], 10);
+        if (sub >= 1 && sub <= 40) return { type: 'scisub', num: null, label: '', rank: subRank(String(sub)), subLabel: '(' + sub + ')' };
+      }
+      m = raw.match(/^(\d)\s+(\d)\s*[\.:]?$/);
+      if (m && line.minX <= W * 0.2) {
+        const num = parseInt(m[1], 10) * 10 + parseInt(m[2], 10);
+        if (num >= 1 && num <= 60) return { type: 'scimain', num, label: 'Q' + num, strong: true };
+      }
+      // "0 1 A root is a plant organ.": the question number and its first text line share a row.
+      m = raw.match(/^(\d)\s+(\d)\s+(?=[A-Za-z(])/);
+      if (m && line.minX <= W * 0.2) {
+        const num = parseInt(m[1], 10) * 10 + parseInt(m[2], 10);
+        if (num >= 1 && num <= 60) return { type: 'scimain', num, label: 'Q' + num, strong: true };
+      }
+      // Scanned AQA science papers: the number sits in small boxes, and OCR reads the
+      // box edges as brackets or slashes ("[o[1].[1]", "01 2]", "(0]1].[4]").
+      let cand = raw;
+      const brStart = raw.slice(0, 20).search(/[\(\[\{]/);
+      if (brStart > 0) cand = raw.slice(brStart);
+      const endM = cand.match(/^.{0,28}?\]\s+(?=[A-Z(])/);
+      if (endM) {
+        const norm = endM[0].replace(/[oO]/g, '0').replace(/[lI|!]/g, '1');
+        const dg = norm.match(/\d/g) || [];
+        if (dg.length >= 3) {
+          let qn = 0;
+          if (dg[0] === '0') qn = parseInt(dg[1], 10);
+          else if (dg[0] === '1' && dg[1] === '0' && dg.length >= 4) qn = parseInt(dg[2], 10);
+          const sub = parseInt(dg[dg.length - 1], 10);
+          if (qn >= 1 && qn <= 9 && sub >= 1 && sub <= 9) {
+            return { type: 'scisub', num: qn, label: 'Q' + qn, rank: subRank(String(sub)), subLabel: '(' + sub + ')' };
+          }
+        }
+      }
+    }
+
     // strip leading OCR specks
     const t = raw.replace(/^[\s|!¡'"`.,:;~]+/, '');
     if (!t) return null;
@@ -1214,6 +1398,18 @@
       if (['marks', 'mark', 'cm', 'mm', 'km', 'kg', 'ms', 'hz', 'm', 'g', 's', 'n', 'x', 'y', 't'].indexOf(u) !== -1 || (u.length === 1 && t.length <= 5)) return null;
     }
     if (/^\d+\.\d/.test(t) || /^\d{4}\b/.test(t)) return null;
+
+    // "1 (a) text" or "1(a) text": a question number and a lettered part on one line (AQA maths).
+    if (line.minX <= W * 0.32) {
+      const ip = t.match(/^(?:question\s+|q(?:uestion)?\.?\s*)?(\d{1,2})\s*[\.\):]?\s*\(\s*([a-h]|i{1,3}|iv|vi{0,3})\s*[)]?(?:\s+|$)/i);
+      if (ip) {
+        const num = parseInt(ip[1], 10);
+        const tok = ip[2].toLowerCase();
+        if (num >= 1 && num <= 60) {
+          return { type: 'inline', num, label: 'Q' + num, rank: subRank(tok), subLabel: '(' + tok + ')' };
+        }
+      }
+    }
 
     // Parts like (a), (b) or (i), (ii) sit a little further in than question numbers.
     if (line.minX <= W * 0.44) {
@@ -1250,10 +1446,14 @@
       const tok = m[1];
       const num = /^[lI|!]$/.test(tok) ? 1 : parseInt(tok, 10);
       const sep = /[\.\):]/.test(m[0]);
-      const after = t.slice(m[0].length);
-      if (/^[=+\-−×÷*/%^<>]/.test(after)) return null;
-      // A wrapped fragment like "2 identical dice" or "3 times the radius" is not a heading.
+      const after = t.slice(m[0].length).trim();
+      if (!after) return null;
+      if (/^[=+\-−×÷*/%^<>,]/.test(after)) return null;
+      // A wrapped fragment like "2 identical dice", a data list like "14 9 20 29" or a unit is not a heading.
       if (!sep && /^[a-z]/.test(after)) return null;
+      // A list of numbers ("14 9 20 29") is data, not a heading. "21 2a x 3 = 600" is a heading.
+      if (/^\d/.test(after) && !/[A-Za-z]/.test(after)) return null;
+      if (/^\d+(?:[\s,;]+\d+){2,}\s*$/.test(after)) return null;
       if (num >= 1 && num <= 60) return { type: 'main', num, label: 'Q' + num, strong: sep };
     }
     return null;
@@ -1280,7 +1480,7 @@
     if (W) {
       for (const l of lines) {
         if (l.marginMark) { vals.push(l.marginMark); continue; }
-        if (l.minX < W * 0.55) continue;
+        if (l.minX < W * 0.78) continue;
         const mt = l.text.trim().match(/^[\[\(|]?\s*(\d{1,2})\s*(?:marks?)?\s*[\]\)|]?$/i);
         if (mt) { const v = parseInt(mt[1], 10); if (v >= 1 && v <= 25) vals.push(v); }
       }
@@ -1333,8 +1533,9 @@
     const pad = Math.max(8, Math.round(H * 0.006));
     let main = carry && carry.main ? carry.main : '';
     let lastNum = carry && carry.lastNum ? carry.lastNum : 0;
+    let lastLabel = carry && carry.lastLabel ? carry.lastLabel : '';
     const out = [];
-    if (isCoverPage(rawLines)) return { slices: out, main, lastNum };
+    if (isCoverPage(rawLines)) return { slices: out, main, lastNum, lastLabel };
 
     const content = [];
     const meta = []; // "Total for question ... marks" lines: used for marks only, never shown or cropped
@@ -1344,9 +1545,16 @@
       const line = { text, minX: l.minX, maxX: l.maxX, topY: l.topY, bottomY: l.bottomY, marginMark: l.marginMark || 0 };
       if (/^[\(\[\s]*total\b/i.test(text) && /marks?\b/i.test(text) && text.length < 70) { meta.push(line); continue; }
       // A question heading at the very top of a page is content, not a page header.
-      if (!isChrome(line, W, H) || classifyAnchor(line, W)) content.push(line);
+      // Other page furniture (footer, margin box, "continues" note) is never content.
+      let chrome = isChrome(line, W, H);
+      let anchor = classifyAnchor(line, W);
+      if (chrome && anchor) {
+        const topOnly = line.topY < H * 0.045 && text.length < 70 && !CHROME_RULES.some((r) => r.test(text));
+        if (!topOnly) anchor = null;
+      }
+      if (!chrome || anchor) content.push(line);
     }
-    if (!content.length) return { slices: out, main, lastNum };
+    if (!content.length) return { slices: out, main, lastNum, lastLabel };
     const carried = main; // question label carried over from earlier pages
 
     // 1. Anchor candidates, top to bottom. Question numbers must form a rising chain,
@@ -1361,85 +1569,163 @@
       found.push({ lineIdx: idx, kind: info.type, info });
     });
 
+    const isMainKind = (k) => k === 'main' || k === 'scimain' || k === 'inline';
     // One main candidate per number on this page: the clearest heading wins.
+    // A heading with its own text beats a line that starts with "1 (a)".
     const mainsByNum = new Map();
     for (const c of found) {
-      if (c.kind !== 'main') continue;
+      if (!isMainKind(c.kind)) continue;
       const prevLine = c.lineIdx > 0 ? content[c.lineIdx - 1] : null;
       const gap = prevLine ? content[c.lineIdx].topY - prevLine.bottomY : H;
       const line = content[c.lineIdx];
-      c.score = (c.info.strong ? 100 : 0) + (gap > H * 0.012 ? 30 : 0) + (line.minX <= W * 0.2 ? 10 : 0);
+      c.score = (c.info.strong ? 100 : 0) + (c.kind === 'inline' ? 0 : 40) + (gap > H * 0.012 ? 30 : 0) + (line.minX <= W * 0.2 ? 10 : 0);
       const old = mainsByNum.get(c.info.num);
-      if (!old || c.score > old.score) mainsByNum.set(c.info.num, c);
+      if (!old) { mainsByNum.set(c.info.num, c); continue; }
+      // A heading with its own text wins. Between inline parts like "3 (a)" and "3 (b)",
+      // the first line opens the question.
+      if (old.kind === 'inline' && c.kind === 'inline') continue;
+      if (old.kind === 'inline' && c.kind !== 'inline') { mainsByNum.set(c.info.num, c); continue; }
+      if (old.kind !== 'inline' && c.kind === 'inline') continue;
+      if (c.score > old.score) mainsByNum.set(c.info.num, c);
     }
     const acceptedMain = new Map();
     let running = lastNum;
     for (const c of found) {
-      if (c.kind !== 'main') continue;
+      if (!isMainKind(c.kind)) continue;
       if (mainsByNum.get(c.info.num) !== c) continue;
       if (c.info.num <= running) continue;
       running = c.info.num;
       acceptedMain.set(c.lineIdx, c.info);
     }
-    lastNum = running;
 
     // 2. Anchors in order. Parts must rise in sequence within a question, like (a), (b), (c).
     const anchors = [];
     let pageMain = carried;
+    let currentNum = lastNum;
     let lastSub = 0;
     content.forEach((line, idx) => {
+      const info = infoAt.get(idx);
       const mm = acceptedMain.get(idx);
       if (mm) {
+        currentNum = mm.num;
         pageMain = mm.label;
         lastSub = 0;
-        anchors.push({ lineIdx: idx, kind: 'main', main: mm.label, label: mm.label });
+        if (mm.type === 'inline') {
+          if (state.splitSubparts) {
+            lastSub = mm.rank;
+            anchors.push({ lineIdx: idx, kind: 'sub', main: pageMain, label: pageMain + ' ' + mm.subLabel });
+          } else {
+            anchors.push({ lineIdx: idx, kind: 'main', main: pageMain, label: pageMain });
+          }
+        } else {
+          anchors.push({ lineIdx: idx, kind: 'main', main: pageMain, label: pageMain });
+        }
         return;
       }
-      if (!state.splitSubparts) return;
-      const info = infoAt.get(idx);
-      if (!info || info.type !== 'sub') return;
+      if (!info) return;
+      if (info.type === 'scimain' || info.type === 'main') {
+        // The question number is printed again above a later part (AQA science): hide the repeated number.
+        if (info.num === currentNum && pageMain) line.drop = true;
+        return;
+      }
+      if (info.type === 'inline') {
+        if (info.num !== currentNum || !state.splitSubparts) return;
+        if (info.rank <= lastSub) return;
+        lastSub = info.rank;
+        anchors.push({ lineIdx: idx, kind: 'sub', main: pageMain, label: (pageMain ? pageMain + ' ' : '') + info.subLabel });
+        return;
+      }
+      if (info.type === 'scisub') {
+        let opened = false;
+        if (info.num != null && info.num > currentNum) {
+          // The question heading was missed (common in scans): open the question here.
+          currentNum = info.num;
+          pageMain = info.label;
+          lastSub = 0;
+          opened = true;
+        } else if (info.num != null && info.num !== currentNum) return;
+        if (!pageMain) return;
+        if (!state.splitSubparts) {
+          if (opened) anchors.push({ lineIdx: idx, kind: 'main', main: pageMain, label: pageMain });
+          return;
+        }
+        if (info.rank <= lastSub) return;
+        lastSub = info.rank;
+        anchors.push({ lineIdx: idx, kind: 'sub', main: pageMain, label: pageMain + ' ' + info.subLabel });
+        return;
+      }
+      if (info.type !== 'sub' || !state.splitSubparts) return;
       if (info.rank <= lastSub) return;
       lastSub = info.rank;
       anchors.push({ lineIdx: idx, kind: 'sub', main: pageMain, label: (pageMain ? pageMain + ' ' : '') + info.label });
     });
+    lastNum = currentNum;
     main = pageMain;
     const rawAnchorAt = new Set(anchors.map((a) => a.lineIdx));
 
-    // 3. A lead-in paragraph directly above a later part moves with that part, whole.
+    // 3. A lead-in paragraph above a later part moves with that part, whole.
+    //    It only moves when the part before it clearly ended with a mark tag.
+    const isLeadIn = (lines) => {
+      if (!lines.length) return false;
+      const text = lines.map((l) => l.text).join(' ').trim();
+      if (text.length < 25) return false;
+      if (/^(?:answer|total|turn over|working|marks?)\b/i.test(text)) return false;
+      const words = text.match(/[A-Za-z]{2,}/g) || [];
+      return words.length >= 3 && words.some((w) => /[a-z]/.test(w));
+    };
     anchors.forEach((a, i) => {
       let start = a.lineIdx;
-      if (a.kind === 'sub' && i > 0 && anchors[i - 1].kind === 'sub' && anchors[i - 1].main === a.main) {
-        const floor = anchors[i - 1].lineIdx;
-        let s = start;
-        while (s - 1 > floor && !rawAnchorAt.has(s - 1)) {
-          const cur = content[s];
-          const prev = content[s - 1];
-          const lh = Math.max(8, cur.bottomY - cur.topY);
-          if (cur.topY - prev.bottomY > lh * 0.7) break; // start of a new paragraph
-          if (endsWithMarks(prev.text)) break;
-          s--;
+      if (a.kind === 'sub' && i > 0) {
+        const prev = anchors[i - 1];
+        let close = -1;
+        for (let j = a.lineIdx - 1; j >= prev.lineIdx; j--) {
+          const ln = content[j];
+          if (ln.drop) continue;
+          if (ln.marginMark || endsWithMarks(ln.text)) { close = j; break; }
         }
-        // Move it only when the previous part has clearly ended.
-        if (s < start) {
-          const before = content[s - 1];
-          const cur = content[s];
-          const lh = Math.max(8, cur.bottomY - cur.topY);
-          const gap = cur.topY - before.bottomY;
-          if (rawAnchorAt.has(s - 1)) {
-            if (endsWithMarks(before.text)) start = s;
-          } else if (endsWithMarks(before.text) || gap > lh * 0.7) {
-            start = s;
+        const tail = close >= prev.lineIdx ? content.slice(close + 1, a.lineIdx).filter((l) => !l.drop) : [];
+        if (tail.length && isLeadIn(tail)) {
+          start = close + 1;
+        } else if (prev.kind === 'sub' && prev.main === a.main) {
+          // No mark tags, or a lead-in with no blank line: keep the old contiguous rule.
+          const floor = prev.lineIdx;
+          let s = start;
+          while (s - 1 > floor && !rawAnchorAt.has(s - 1)) {
+            const cur = content[s];
+            const before = content[s - 1];
+            if (before.drop) break;
+            const lh = Math.max(8, cur.bottomY - cur.topY);
+            if (cur.topY - before.bottomY > lh * 0.7) break; // start of a new paragraph
+            if (endsWithMarks(before.text)) break;
+            s--;
+          }
+          // Move it only when the previous part has clearly ended.
+          if (s < start) {
+            const before = content[s - 1];
+            const cur = content[s];
+            const lh = Math.max(8, cur.bottomY - cur.topY);
+            const gap = cur.topY - before.bottomY;
+            if (rawAnchorAt.has(s - 1)) {
+              if (endsWithMarks(before.text)) start = s;
+            } else if (endsWithMarks(before.text) || gap > lh * 0.7) {
+              start = s;
+            }
           }
         }
       }
       a.start = start;
     });
 
-    // 4. Slice before the first anchor (continued stem / page intro)
+    // 4. Content before the first anchor: context for the first part, or the end of the question before.
     if (anchors.length && anchors[0].start > 0) {
-      const preLines = content.slice(0, anchors[0].start);
+      const preLines = content.slice(0, anchors[0].start).filter((l) => !l.drop);
       const preText = preLines.map((l) => l.text).join(' ').trim();
-      if (preText.length > 40) {
+      const firstA = anchors[0];
+      const closesPrev = preLines.some((l) => l.marginMark || endsWithMarks(l.text) || /^total\b/i.test(l.text));
+      // A page can start with the context or table for its first part. Keep it with that part.
+      if (preText && !closesPrev && firstA.kind === 'sub' && carried && firstA.main === carried) {
+        firstA.start = 0;
+      } else if (preText.length > 40) {
         const nextTop = content[anchors[0].start].topY - pad;
         const rawTop = Math.max(0, preLines[0].topY - pad);
         let rawBot = Math.min(preLines[preLines.length - 1].bottomY + pad * 0.7, nextTop - 2);
@@ -1453,11 +1739,14 @@
         bottomY = Math.min(bottomY, Math.floor(content[anchors[0].start].topY) - 1);
         const box = autoCrop(entry, topY, Math.max(topY + 14, bottomY));
         const marks = detectMarks(preLines, false, W);
-        const base = carried ? carried + ' continued' : 'Page ' + pageNum + ' intro';
+        // A scanned page can lose its question number line. The block above the first
+        // part is then the question stem.
+        const stemBase = (!closesPrev && firstA.kind === 'sub' && firstA.main && firstA.main !== carried) ? firstA.main + ' stem' : '';
+        const base = stemBase || (carried ? (lastLabel || carried) + ' continued' : 'Page ' + pageNum + ' intro');
         out.push({
-          id: uid(), pageNum, base, seg: '', label: base, isStem: false,
+          id: uid(), pageNum, base, seg: '', label: base, isStem: !!stemBase,
           topY: box.topY, bottomY: box.bottomY, x0: box.x0, x1: box.x1,
-          marks, hint: spaceHint(preText), enabled: true
+          marks: stemBase ? 0 : marks, hint: stemBase ? 0 : spaceHint(preText), enabled: true
         });
       }
     }
@@ -1468,7 +1757,7 @@
       const next = anchors[i + 1] || null;
       const start = a.start;
       const end = next ? next.start : content.length;
-      const block = content.slice(start, end);
+      const block = content.slice(start, end).filter((l) => !l.drop);
       if (!block.length) continue;
 
       const isStem = a.kind === 'main' && !!next && next.kind === 'sub' && next.main === a.main;
@@ -1535,31 +1824,40 @@
 
     // 6. Fallback: whole page as one slice
     if (!out.length) {
-      const rawTop = content.length ? content[0].topY - pad : 0;
-      const rawBot = content.length ? content[content.length - 1].bottomY + pad * 1.3 : H;
+      const cl = content.filter((l) => !l.drop);
+      const rawTop = cl.length ? cl[0].topY - pad : 0;
+      const rawBot = cl.length ? cl[cl.length - 1].bottomY + pad * 1.3 : H;
       const topY = snapY(pageNum, Math.max(0, rawTop), 0, Math.max(0, rawTop + 20), 'up');
       const bottomY = clamp(snapY(pageNum, rawBot, Math.max(topY + 20, rawBot - 20), H, 'down'), topY + 20, H);
-      const marks = detectMarks(content.concat(meta), false, W);
+      const marks = detectMarks(cl.concat(meta), false, W);
       const base = state.sourceType === 'image' ? 'Full image' : 'Page ' + pageNum;
       const box = autoCrop(entry, topY, bottomY);
       out.push({
         id: uid(), pageNum, base, seg: '', label: base, isStem: false,
         topY: box.topY, bottomY: box.bottomY, x0: box.x0, x1: box.x1,
-        marks, hint: spaceHint(content.map((l) => l.text).join(' ')), enabled: true
+        marks, hint: spaceHint(cl.map((l) => l.text).join(' ')), enabled: true
       });
     }
 
-    return { slices: out, main, lastNum };
+    if (out.length) lastLabel = out[out.length - 1].label;
+    return { slices: out, main, lastNum, lastLabel };
   }
 
   /* ============================================================
      Scan flow
      ============================================================ */
-  const MAX_AUTO_PAGES = 50;
+  const MAX_AUTO_PAGES = 200;
   function parseRange(str, total) {
     const all = Array.from({ length: total }, (_, i) => i + 1);
-    const s = String(str || '').trim().toLowerCase().replace(/[\u2013\u2014]/g, '-').replace(/\bto\b/g, '-');
+    let s = String(str || '').trim().toLowerCase()
+      .replace(/[\u2013\u2014]/g, '-')
+      .replace(/\bfrom\b/g, '')
+      .replace(/\bto\b/g, '-')
+      .replace(/\bend\b/g, String(total))
+      .trim();
     if (!s || s === 'all' || s === '*') return all;
+    s = s.replace(/(\d+)\s*\+/g, '$1-' + total)
+      .replace(/(\d+)\s*-\s*(?=,|$)/g, '$1-' + total);
     const set = new Set();
     for (const part of s.split(',')) {
       const p = part.trim();
@@ -1577,13 +1875,14 @@
     return set.size ? Array.from(set).sort((a, b) => a - b) : all;
   }
 
-  const SCAN_WORKERS = 3;
+  const SCAN_WORKERS = 4;
   async function scan() {
     if (!state.pdfDoc && state.sourceType === 'pdf') return;
     if (state.sourceType === 'pdf' && state.totalPages === 0) return;
     const token = ++state.scanToken;
     const pages = state.sourceType === 'image' ? [1] : parseRange(els.pageRangeInput.value, state.totalPages);
     const total = pages.length;
+    state.ocrWanted = total > 20 ? 4 : total > 8 ? 3 : total > 2 ? 2 : 1;
     scanUI(false);
     scanUI(true, 'Reading page 1 of ' + total + '…', 1);
     try {
@@ -1623,19 +1922,40 @@
       scanUI(true, 'Finding questions…', 96);
       await frame();
       const all = [];
-      const carry = { main: '', lastNum: 0 };
+      const carry = { main: '', lastNum: 0, lastLabel: '' };
       for (let k = 0; k < total; k++) {
         if (token !== state.scanToken) return;
         const p = prepared[k];
         if (!p) continue;
         const res = buildPageSlices(p.pageNum, p.lines, p.entry, carry);
+        // Pixel masks are only needed while slicing. Dropping them keeps large scans light.
+        p.entry.mask = null;
+        p.entry.ink = null;
         carry.main = res.main;
         carry.lastNum = res.lastNum;
+        carry.lastLabel = res.lastLabel;
         for (const s of res.slices) all.push(s);
         scanUI(true, 'Finding questions…', 96 + ((k + 1) / total) * 4);
         if (k % 3 === 2) await tick();
       }
+      prepared.length = 0;
       if (token !== state.scanToken) return;
+      // A part that runs onto the next page carries its mark tag there. Move the mark
+      // back to the part, so its answer space is right.
+      for (let i = 0; i < all.length; i++) {
+        const s = all[i];
+        if (!/ continued$/i.test(s.base) || !s.marks) continue;
+        const key = String(s.base).split(/\s+/)[0];
+        for (let j = i - 1; j >= 0; j--) {
+          const p = all[j];
+          if (p.pageNum === s.pageNum) break;
+          if (p.isStem) continue;
+          if (String(p.label).split(/\s+/)[0] !== key) continue;
+          if (!p.marks) p.marks = s.marks;
+          s.marks = 0;
+          break;
+        }
+      }
       state.slices = all;
       renderSlices();
       scanUI(true, 'Done', 100);
@@ -2305,8 +2625,6 @@
     state.thumbs.clear();
     state.slices = [];
     state.ocrCtx = null;
-    state.ocrProg = null;
-    state.ocrLock = Promise.resolve();
     if (state.lastUrl) { URL.revokeObjectURL(state.lastUrl); state.lastUrl = null; }
     if (state.pdfDoc) {
       try { const d = state.pdfDoc; state.pdfDoc = null; if (d.destroy) d.destroy().catch(() => {}); } catch (e) { state.pdfDoc = null; }
@@ -2372,7 +2690,7 @@
         els.fileMeta.textContent = doc.numPages + ' page' + (doc.numPages === 1 ? '' : 's') + ', ready';
         if (doc.numPages > MAX_AUTO_PAGES) {
           els.pageRangeInput.value = '1 to ' + MAX_AUTO_PAGES;
-          toast('This pdf has ' + doc.numPages + ' pages. Spacerr will read the first ' + MAX_AUTO_PAGES + ' pages. Type a range like 51 to 60 to read more.', 'info');
+          toast('This pdf has ' + doc.numPages + ' pages. Spacerr will read the first ' + MAX_AUTO_PAGES + ' pages. Type a range like 201 to 260, or 201 to end, to read more.', 'info');
         } else {
           els.pageRangeInput.value = 'all';
         }
