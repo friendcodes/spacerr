@@ -36,5 +36,3 @@ The page loads these libraries from public CDNs: pdf.js, pdf-lib, fontkit and te
 ## Files
 
 - `index.html`: the complete app (page, styles and logic).
-
-Made by Mayukhjit Chakraborty.
