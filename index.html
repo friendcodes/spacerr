@@ -734,7 +734,8 @@
     seq: 0,
     ocrSlots: [],
     ocrWanted: 1,
-    ocrCtx: null,
+    scanPages: 0,
+    gen: 0,
     lastUrl: null,
     generating: false
   };
@@ -807,18 +808,20 @@
   /* ============================================================
      Page rendering, ink profile, text extraction
      ============================================================ */
-  // Large files render a little smaller, so hundreds of pages still fit in memory.
+  // Large scans render a little smaller, so hundreds of pages still fit in memory.
   function scanTargetWidth() {
-    const n = Math.max(1, state.totalPages || 1);
+    const n = Math.max(1, state.scanPages || state.totalPages || 1);
     if (n <= 40) return 1600;
     if (n <= 80) return 1320;
     if (n <= 140) return 1080;
-    return 920;
+    if (n <= 260) return 920;
+    return 800;
   }
 
   async function ensurePage(pageNum) {
     if (state.pages.has(pageNum)) return state.pages.get(pageNum);
     if (state.sourceType !== 'pdf' || !state.pdfDoc) throw new Error('No document loaded.');
+    const gen = state.gen;
     const page = await state.pdfDoc.getPage(pageNum);
     const base = page.getViewport({ scale: 1 });
     // High enough for crisp crops, capped so memory stays small.
@@ -832,7 +835,8 @@
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     await page.render({ canvasContext: ctx, viewport }).promise;
     const entry = { canvas, width: canvas.width, height: canvas.height, scale, ink: null, mask: null, page };
-    state.pages.set(pageNum, entry);
+    // A new file can load while this page renders. Do not keep a page from the old file.
+    if (state.gen === gen) state.pages.set(pageNum, entry);
     return entry;
   }
 
@@ -1028,17 +1032,30 @@
       .sort((a, b) => (a.topY - b.topY) || (a.minX - b.minX))
       .map((ln) => {
         ln.parts.sort((a, b) => a.x - b.x);
-        let text = '';
-        let end = null;
-        let marginMark = 0;
-        for (const p of ln.parts) {
+        // A mark tag at the right edge of the question area is a mark, not question text.
+        // Numbers further right sit in the exam's margin box and are ignored.
+        // A number that belongs to the line (like the 3 in cm3/minute) stays in the text.
+        const tagRe = /^[\[\(|]?\s*\d{1,2}\s*(?:marks?)?\s*[\]\)|]?$/i;
+        const decoRe = /^[\s\[\]\(\)\|.,:;]*(?:marks?)?[\s\[\]\(\)\|.,:;]*$/i;
+        const tagVal = (p) => {
+          if (p.x <= viewport.width * 0.76 || p.x >= viewport.width * 0.9) return 0;
           const pt = p.str.trim();
-          // A mark tag at the right edge of the question area is a mark, not question text.
-          // Numbers further right sit in the exam's margin box and are ignored.
-          if (p.x > viewport.width * 0.76 && p.x < viewport.width * 0.9 && /^[\[\(|]?\s*\d{1,2}\s*(?:marks?)?\s*[\]\)|]?$/i.test(pt)) {
-            const v = parseInt(pt.replace(/\D/g, ''), 10);
-            if (v >= 1 && v <= 25) { marginMark += v; continue; }
-          }
+          if (!tagRe.test(pt)) return 0;
+          const v = parseInt(pt.replace(/\D/g, ''), 10);
+          return v >= 1 && v <= 25 ? v : 0;
+        };
+        let hasTag = false, other = '', end = null;
+        for (const p of ln.parts) {
+          if (tagVal(p)) { hasTag = true; continue; }
+          other += (end != null && p.x - end > ln.h * 0.28 ? ' ' : '') + p.str;
+          end = p.x + p.w;
+        }
+        const markRow = hasTag && decoRe.test(other.replace(/\s+/g, ' ').trim());
+        let text = '';
+        let marginMark = 0;
+        end = null;
+        for (const p of ln.parts) {
+          if (markRow) { marginMark += tagVal(p); continue; }
           if (end != null && p.x - end > ln.h * 0.28) text += ' ';
           text += p.str;
           end = p.x + p.w;
@@ -1099,15 +1116,16 @@
     const want = clamp(state.ocrWanted || 1, 1, OCR_MAX);
     if (state.ocrSlots.length < want) {
       const slot = { busy: true, prog: null, worker: null, free: null, release: null, ready: null };
-      state.ocrSlots.push(slot);
       slot.free = new Promise((r) => { slot.release = r; });
       slot.ready = Tesseract.createWorker('eng', 1, {
         logger: (m) => {
           if (m.status === 'recognizing text' && slot.prog) slot.prog(clamp(m.progress || 0, 0, 1));
         }
       }).then((w) => { slot.worker = w; return w; });
+      state.ocrSlots.push(slot);
       return slot;
     }
+    // Every worker is busy: wait until one is free, then take it.
     for (;;) {
       const idle = state.ocrSlots.find((s) => !s.busy);
       if (idle) {
@@ -1115,9 +1133,7 @@
         idle.free = new Promise((r) => { idle.release = r; });
         return idle;
       }
-      const busy = state.ocrSlots.filter((s) => s.busy && s.free);
-      if (!busy.length) { await tick(); continue; }
-      await Promise.race(busy.map((s) => s.free));
+      await Promise.race(state.ocrSlots.map((s) => s.free));
     }
   }
   function releaseOcr(slot) {
@@ -1130,61 +1146,55 @@
     if (!window.Tesseract) throw new Error('Text recognition engine did not load.');
     const slot = await acquireOcr();
     try {
-      let worker = slot.worker;
-      if (!worker) {
-        try { worker = await slot.ready; }
+      if (!slot.worker) {
+        try { await slot.ready; }
         catch (err) {
+          // A worker that could not start is dropped, so the next page tries a fresh one.
           state.ocrSlots = state.ocrSlots.filter((s) => s !== slot);
-          releaseOcr(slot);
           throw err;
         }
       }
+      const worker = slot.worker;
       // Upscale and clean the page: bigger, higher-contrast text gives much better OCR.
       const targetW = 2000;
       const c = document.createElement('canvas');
-      let direct = false;
+      const cx = c.getContext('2d', { willReadFrequently: true });
       if (entry.width < targetW * 0.62 && state.sourceType === 'pdf' && entry.page) {
         // Very large files render pages smaller; read this page again at OCR resolution.
         const p0 = entry.page.getViewport({ scale: 1 });
         const vp = entry.page.getViewport({ scale: targetW / p0.width });
         c.width = Math.floor(vp.width);
         c.height = Math.floor(vp.height);
-        const cx0 = c.getContext('2d', { willReadFrequently: true });
-        cx0.fillStyle = '#ffffff';
-        cx0.fillRect(0, 0, c.width, c.height);
-        await entry.page.render({ canvasContext: cx0, viewport: vp }).promise;
-        direct = true;
-      }
-      if (!direct) {
-        const src = entry.canvas;
-        const k = targetW / src.width;
+        cx.fillStyle = '#ffffff';
+        cx.fillRect(0, 0, c.width, c.height);
+        await entry.page.render({ canvasContext: cx, viewport: vp }).promise;
+      } else {
+        const k = targetW / entry.canvas.width;
         c.width = targetW;
         c.height = Math.max(1, Math.round(entry.height * k));
-        const cx0 = c.getContext('2d', { willReadFrequently: true });
-        cx0.fillStyle = '#ffffff';
-        cx0.fillRect(0, 0, c.width, c.height);
-        cx0.imageSmoothingEnabled = true;
-        cx0.imageSmoothingQuality = 'high';
-        cx0.drawImage(src, 0, 0, c.width, c.height);
+        cx.fillStyle = '#ffffff';
+        cx.fillRect(0, 0, c.width, c.height);
+        cx.imageSmoothingEnabled = true;
+        cx.imageSmoothingQuality = 'high';
+        cx.drawImage(entry.canvas, 0, 0, c.width, c.height);
       }
+      // Blank the exam's right margin box ("Do not write outside the box"). OCR tends to
+      // join it to the first question line, and it is never part of a question.
+      cx.fillStyle = '#ffffff';
+      cx.fillRect(Math.floor(c.width * 0.85), 0, Math.ceil(c.width * 0.15), Math.floor(c.height * 0.22));
       try {
-        // Blank the exam's right margin box ("Do not write outside the box"). OCR tends to
-        // join it to the first question line, and it is never part of a question.
-        const cx0 = c.getContext('2d');
-        cx0.fillStyle = '#ffffff';
-        cx0.fillRect(Math.floor(c.width * 0.85), 0, Math.ceil(c.width * 0.15), Math.floor(c.height * 0.22));
-      } catch (e) { /* ignore */ }
-      try {
-        const cx1 = c.getContext('2d', { willReadFrequently: true });
-        const img = cx1.getImageData(0, 0, c.width, c.height);
+        const img = cx.getImageData(0, 0, c.width, c.height);
         const d = img.data;
         // Black text on white reads best. Pick the threshold from this page, so
         // grey or uneven scans still work.
+        const gray = new Uint8Array(c.width * c.height);
         const hist = new Uint32Array(256);
-        for (let i = 0; i < d.length; i += 4) {
-          hist[Math.round(d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114)]++;
+        for (let i = 0, j = 0; i < d.length; i += 4, j++) {
+          const g = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
+          gray[j] = g;
+          hist[g]++;
         }
-        const total = d.length / 4;
+        const total = gray.length;
         let sum = 0;
         for (let t = 0; t < 256; t++) sum += t * hist[t];
         let sumB = 0, wB = 0, best = 128, bestVar = -1;
@@ -1199,15 +1209,13 @@
           if (v > bestVar) { bestVar = v; best = t; }
         }
         const thr = clamp(best, 90, 200);
-        for (let i = 0; i < d.length; i += 4) {
-          const g = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114;
-          const b = g < thr ? 0 : 255;
+        for (let i = 0, j = 0; i < d.length; i += 4, j++) {
+          const b = gray[j] < thr ? 0 : 255;
           d[i] = d[i + 1] = d[i + 2] = b;
         }
-        cx1.putImageData(img, 0, 0);
+        cx.putImageData(img, 0, 0);
       } catch (e) { /* keep the plain copy */ }
 
-      state.ocrCtx = { pageNum };
       slot.prog = onProg || null;
       try {
         if (onProg) onProg(0.02);
@@ -1230,7 +1238,7 @@
           }));
         return orderRows(lines);
       } finally {
-        state.ocrCtx = null;
+        slot.prog = null;
       }
     } finally {
       releaseOcr(slot);
@@ -1240,6 +1248,7 @@
   async function getPageLines(pageNum, entry, onProg) {
     if (state.lines.has(pageNum)) return state.lines.get(pageNum);
     if (!entry) entry = await ensurePage(pageNum);
+    const gen = state.gen;
     let lines = [];
     if (state.sourceType === 'pdf' && state.pdfDoc) {
       try { lines = await extractPdfLines(pageNum, entry); } catch (e) { lines = []; }
@@ -1252,10 +1261,11 @@
         if (ocr.length > lines.length) lines = ocr;
       } catch (err) {
         console.warn('OCR failed', err);
-        toast('Text recognition is not available right now. The page is kept as one slice.', 'info');
+        if (state.gen === gen) toast('Text recognition is not available right now. The page is kept as one slice.', 'info');
       }
     }
-    state.lines.set(pageNum, lines);
+    // Do not store lines from an old file that closed while this page was being read.
+    if (state.gen === gen) state.lines.set(pageNum, lines);
     return lines;
   }
 
@@ -1296,6 +1306,10 @@
   const COVER_HEAD = /^(?:instructions?|information|advice|materials?|equipment|time allowed|duration|surname|forename|candidate(?:'|’)?s?\s+(?:name|number)|centre\s+(?:name|number)|read (?:these|this) instructions)\b/i;
   const COVER_CUE = /\b(?:candidate|centre)\s+(?:name|number|no)\b|\b(?:for\s+)?examiner(?:'|’)?s?\s+use\b|\banswer\s+(?:all|any)\s+(?:the\s+)?questions\b|\bdo not (?:write|open|turn)\b|\byou must not\b|\bthe number of marks\b|\bcalculator\b|\bdictionary\b/i;
 
+  // Book pages mix prose, worked examples and exercises. These cues mark each part.
+  const EXAMPLE_CUE = /^(?:worked\s+example|example\s+\d+|solution\b)/i;
+  const EXERCISE_CUE = /^(?:exercises?|questions|practice|review|test\s+yourself|mixed practice|problem set|activity|investigation|check(?: your)? understanding|end of (?:chapter|section|topic|unit)|exam practice|revision)\b/i;
+
   function isChrome(line, W, H) {
     const t = line.text.replace(/\s+/g, ' ').trim();
     if (!t) return true;
@@ -1318,6 +1332,43 @@
       if (COVER_CUE.test(t)) cues++;
     }
     return cues >= 4;
+  }
+
+  // A page of plain text or a worked example, not a set of questions.
+  function pageIsProse(lines, W, H) {
+    let words = 0, long = 0, n = 0;
+    for (const l of lines) {
+      const t = String(l.text || '').replace(/\s+/g, ' ').trim();
+      if (!t || isChrome(l, W, H)) continue;
+      if (EXAMPLE_CUE.test(t)) return true;
+      const w = (t.match(/[A-Za-z][A-Za-z'’\-]*/g) || []).length;
+      words += w;
+      n++;
+      if (w >= 8) long++;
+    }
+    return n >= 4 && words / n >= 7 && long >= n * 0.5;
+  }
+
+  // A book or a set of notes has prose and worked examples between its questions.
+  // An exam paper has a question heading on almost every page.
+  function isBookMode(prepared) {
+    let pages = 0, prose = 0;
+    for (const p of prepared) {
+      if (!p || !p.lines.length) continue;
+      const W = p.entry.width, H = p.entry.height;
+      if (isCoverPage(p.lines)) continue;
+      pages++;
+      let hasMain = false, firstText = '';
+      for (const l of p.lines) {
+        const t = String(l.text || '').replace(/\s+/g, ' ').trim();
+        if (!t || isChrome(l, W, H)) continue;
+        if (!firstText) firstText = t;
+        const a = classifyAnchor(l, W);
+        if (a && (a.type === 'main' || a.type === 'scimain' || a.type === 'inline')) { hasMain = true; break; }
+      }
+      if ((!hasMain || (firstText && EXAMPLE_CUE.test(firstText))) && pageIsProse(p.lines, W, H)) prose++;
+    }
+    return pages >= 6 && prose >= Math.max(2, Math.ceil(pages * 0.25));
   }
 
   const ROMAN_RANK = { i: 1, ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 7, viii: 8 };
@@ -1370,7 +1421,7 @@
       let cand = raw;
       const brStart = raw.slice(0, 20).search(/[\(\[\{]/);
       if (brStart > 0) cand = raw.slice(brStart);
-      const endM = cand.match(/^.{0,28}?\]\s+(?=[A-Z(])/);
+      const endM = cand.match(/^.{0,28}?\]\s+(?=[A-Za-z(])/);
       if (endM) {
         const norm = endM[0].replace(/[oO]/g, '0').replace(/[lI|!]/g, '1');
         const dg = norm.match(/\d/g) || [];
@@ -1528,7 +1579,7 @@
     return parent + ' (' + letters[0] + ' to ' + letters[letters.length - 1] + ')';
   }
 
-  function buildPageSlices(pageNum, rawLines, entry, carry) {
+  function buildPageSlices(pageNum, rawLines, entry, carry, bookMode) {
     const W = entry.width, H = entry.height;
     const pad = Math.max(8, Math.round(H * 0.006));
     let main = carry && carry.main ? carry.main : '';
@@ -1552,50 +1603,86 @@
         const topOnly = line.topY < H * 0.045 && text.length < 70 && !CHROME_RULES.some((r) => r.test(text));
         if (!topOnly) anchor = null;
       }
-      if (!chrome || anchor) content.push(line);
+      if (!chrome || anchor) { line.a = anchor; content.push(line); }
     }
     if (!content.length) return { slices: out, main, lastNum, lastLabel };
     const carried = main; // question label carried over from earlier pages
-
-    // 1. Anchor candidates, top to bottom. Question numbers must form a rising chain,
-    // so stray numbers in instructions, data or formulas do not become questions.
     content.sort((a, b) => (a.topY - b.topY) || (a.minX - b.minX));
+    // In a book, lines inside a worked example are notes, never question headings.
+    const exAt = new Set();
+    if (bookMode) {
+      let ex = false;
+      content.forEach((line, idx) => {
+        if (EXAMPLE_CUE.test(line.text)) ex = true;
+        else if (EXERCISE_CUE.test(line.text)) ex = false;
+        if (ex) exAt.add(idx);
+      });
+    }
+
+    // 1. Question headings, top to bottom. Numbers must rise, so stray numbers in
+    // instructions, data or formulas do not become questions.
     const found = [];
     const infoAt = new Map();
     content.forEach((line, idx) => {
-      const info = classifyAnchor(line, W);
-      if (!info) return;
+      const info = line.a;
+      if (!info || exAt.has(idx)) return;
       infoAt.set(idx, info);
       found.push({ lineIdx: idx, kind: info.type, info });
     });
 
     const isMainKind = (k) => k === 'main' || k === 'scimain' || k === 'inline';
-    // One main candidate per number on this page: the clearest heading wins.
-    // A heading with its own text beats a line that starts with "1 (a)".
-    const mainsByNum = new Map();
+    // Score each heading. A number with its own text and clear space above beats
+    // a line that starts with "1 (a)" or a number in the middle of a row.
     for (const c of found) {
       if (!isMainKind(c.kind)) continue;
       const prevLine = c.lineIdx > 0 ? content[c.lineIdx - 1] : null;
       const gap = prevLine ? content[c.lineIdx].topY - prevLine.bottomY : H;
       const line = content[c.lineIdx];
       c.score = (c.info.strong ? 100 : 0) + (c.kind === 'inline' ? 0 : 40) + (gap > H * 0.012 ? 30 : 0) + (line.minX <= W * 0.2 ? 10 : 0);
-      const old = mainsByNum.get(c.info.num);
-      if (!old) { mainsByNum.set(c.info.num, c); continue; }
-      // A heading with its own text wins. Between inline parts like "3 (a)" and "3 (b)",
-      // the first line opens the question.
-      if (old.kind === 'inline' && c.kind === 'inline') continue;
-      if (old.kind === 'inline' && c.kind !== 'inline') { mainsByNum.set(c.info.num, c); continue; }
-      if (old.kind !== 'inline' && c.kind === 'inline') continue;
-      if (c.score > old.score) mainsByNum.set(c.info.num, c);
     }
+    // One heading per number on a page: the clearer one wins. In a book the numbers
+    // restart at 1 in each exercise, after an exercise heading or on a new page.
     const acceptedMain = new Map();
+    const better = (c, old) => {
+      if (c.kind === 'inline' || old.kind === 'inline') return old.kind === 'inline' && c.kind !== 'inline';
+      return c.score > old.score;
+    };
     let running = lastNum;
+    let primary = null;
+    let pageMainSeen = false;
+    let cueSeen = false;
+    let prevIdx = 0;
     for (const c of found) {
+      for (let k = prevIdx; k < c.lineIdx; k++) {
+        if (bookMode && EXERCISE_CUE.test(content[k].text)) cueSeen = true;
+      }
+      prevIdx = c.lineIdx + 1;
       if (!isMainKind(c.kind)) continue;
-      if (mainsByNum.get(c.info.num) !== c) continue;
-      if (c.info.num <= running) continue;
-      running = c.info.num;
-      acceptedMain.set(c.lineIdx, c.info);
+      const restarts = bookMode && c.info.num === 1 && running >= 1 && (cueSeen || !pageMainSeen);
+      if (c.info.num > running || restarts) {
+        running = c.info.num;
+        primary = c;
+        pageMainSeen = true;
+        cueSeen = false;
+        acceptedMain.set(c.lineIdx, c.info);
+      } else if (primary && c.info.num === running && better(c, primary)) {
+        acceptedMain.delete(primary.lineIdx);
+        primary = c;
+        acceptedMain.set(c.lineIdx, c.info);
+      }
+    }
+    if (bookMode) {
+      // In a book a page with no question heading is prose or a worked example. Skip it.
+      if (!pageMainSeen) return { slices: out, main, lastNum, lastLabel };
+      // A chapter or section heading can look like "1 Numbers and fractions".
+      // Skip a prose page when its only headings are short titles like that.
+      let realQuestion = false;
+      for (const [idx, info] of acceptedMain) {
+        const text = content[idx].text;
+        const rest = text.replace(/^[^\d]*\d{1,2}\s*[\.\):]?\s*/, '');
+        if (info.type === 'inline' || info.strong || /\?\s*$/.test(text) || rest.split(/\s+/).length > 7) realQuestion = true;
+      }
+      if (!realQuestion && pageIsProse(content, W, H)) return { slices: out, main, lastNum, lastLabel };
     }
 
     // 2. Anchors in order. Parts must rise in sequence within a question, like (a), (b), (c).
@@ -1713,6 +1800,8 @@
           }
         }
       }
+      // Never pull text from inside a worked example into a question.
+      if (bookMode) for (let j = start; j < a.lineIdx; j++) if (exAt.has(j)) start = j + 1;
       a.start = start;
     });
 
@@ -1725,7 +1814,7 @@
       // A page can start with the context or table for its first part. Keep it with that part.
       if (preText && !closesPrev && firstA.kind === 'sub' && carried && firstA.main === carried) {
         firstA.start = 0;
-      } else if (preText.length > 40) {
+      } else if (!bookMode && preText.length > 40) {
         const nextTop = content[anchors[0].start].topY - pad;
         const rawTop = Math.max(0, preLines[0].topY - pad);
         let rawBot = Math.min(preLines[preLines.length - 1].bottomY + pad * 0.7, nextTop - 2);
@@ -1756,7 +1845,8 @@
       const a = anchors[i];
       const next = anchors[i + 1] || null;
       const start = a.start;
-      const end = next ? next.start : content.length;
+      let end = next ? next.start : content.length;
+      if (bookMode) for (let j = start; j < end; j++) if (exAt.has(j)) { end = j; break; }
       const block = content.slice(start, end).filter((l) => !l.drop);
       if (!block.length) continue;
 
@@ -1823,7 +1913,7 @@
     }
 
     // 6. Fallback: whole page as one slice
-    if (!out.length) {
+    if (!out.length && !bookMode) {
       const cl = content.filter((l) => !l.drop);
       const rawTop = cl.length ? cl[0].topY - pad : 0;
       const rawBot = cl.length ? cl[cl.length - 1].bottomY + pad * 1.3 : H;
@@ -1883,6 +1973,7 @@
     const pages = state.sourceType === 'image' ? [1] : parseRange(els.pageRangeInput.value, state.totalPages);
     const total = pages.length;
     state.ocrWanted = total > 20 ? 4 : total > 8 ? 3 : total > 2 ? 2 : 1;
+    state.scanPages = total;
     scanUI(false);
     scanUI(true, 'Reading page 1 of ' + total + '…', 1);
     try {
@@ -1921,16 +2012,21 @@
 
       scanUI(true, 'Finding questions…', 96);
       await frame();
+      // A book mixes prose, worked examples and exercises. An exam paper is mostly questions.
+      const bookMode = isBookMode(prepared);
       const all = [];
       const carry = { main: '', lastNum: 0, lastLabel: '' };
       for (let k = 0; k < total; k++) {
         if (token !== state.scanToken) return;
         const p = prepared[k];
+        prepared[k] = null;
         if (!p) continue;
-        const res = buildPageSlices(p.pageNum, p.lines, p.entry, carry);
+        const res = buildPageSlices(p.pageNum, p.lines, p.entry, carry, bookMode);
         // Pixel masks are only needed while slicing. Dropping them keeps large scans light.
         p.entry.mask = null;
         p.entry.ink = null;
+        // A page with no slices needs no canvas; this keeps big books small in memory.
+        if (!res.slices.length) { state.pages.delete(p.pageNum); state.lines.delete(p.pageNum); }
         carry.main = res.main;
         carry.lastNum = res.lastNum;
         carry.lastLabel = res.lastLabel;
@@ -1940,6 +2036,11 @@
       }
       prepared.length = 0;
       if (token !== state.scanToken) return;
+      // Pages outside this scan range are no longer needed.
+      const inRange = new Set(pages);
+      for (const n of Array.from(state.pages.keys())) {
+        if (!inRange.has(n)) { state.pages.delete(n); state.lines.delete(n); }
+      }
       // A part that runs onto the next page carries its mark tag there. Move the mark
       // back to the part, so its answer space is right.
       for (let i = 0; i < all.length; i++) {
@@ -1962,6 +2063,8 @@
       await new Promise((r) => setTimeout(r, 260));
       if (all.length) {
         toast(`Found ${all.length} slice${all.length === 1 ? '' : 's'} on ${total} page${total === 1 ? '' : 's'}.`, 'ok');
+      } else if (bookMode) {
+        toast('No questions found on these pages. Try another page range.', 'info');
       } else {
         toast('No text found. Try a clearer file or another page range.', 'err');
       }
@@ -2620,11 +2723,12 @@
      ============================================================ */
   function resetDoc() {
     state.scanToken++;
+    state.gen++;
+    state.scanPages = 0;
     state.pages.clear();
     state.lines.clear();
     state.thumbs.clear();
     state.slices = [];
-    state.ocrCtx = null;
     if (state.lastUrl) { URL.revokeObjectURL(state.lastUrl); state.lastUrl = null; }
     if (state.pdfDoc) {
       try { const d = state.pdfDoc; state.pdfDoc = null; if (d.destroy) d.destroy().catch(() => {}); } catch (e) { state.pdfDoc = null; }
