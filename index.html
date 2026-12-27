@@ -435,6 +435,8 @@
   .crop-box .h-b{left:14px;right:14px;bottom:-11px;height:11px;cursor:ns-resize}
   .crop-box .h-l{top:14px;bottom:14px;left:-11px;width:11px;cursor:ew-resize}
   .crop-box .h-r{top:14px;bottom:14px;right:-11px;width:11px;cursor:ew-resize}
+  .crop-box.static{cursor:default;pointer-events:none}
+  .crop-group .crop + .crop{margin-top:0}
   .crop-box .h-t::after{left:50%;bottom:-1px;width:38px;height:5px;transform:translateX(-50%)}
   .crop-box .h-b::after{left:50%;top:-1px;width:38px;height:5px;transform:translateX(-50%)}
   .crop-box .h-l::after{right:-1px;top:50%;width:5px;height:38px;transform:translateY(-50%)}
@@ -624,6 +626,11 @@
             <div><b>Split subparts</b><small>Separate (a), (b), (c) into their own slices</small></div>
             <label class="switch"><input id="splitSubpartsToggle" type="checkbox" checked aria-label="Split subparts"><i></i></label>
           </div>
+          <div class="toggle-row">
+            <div><b>Show titles</b><small>Add a title and number above each question. Turn off to print no titles or numbers.</small></div>
+            <label class="switch"><input id="showTitlesToggle" type="checkbox" checked aria-label="Show question titles"><i></i></label>
+          </div>
+          <p class="hint">Questions are numbered 1, 2, 3 in page order. Use Merge on a slice to join it with the next one, even across pages.</p>
         </div>
 
         <div class="panel glass">
@@ -710,7 +717,7 @@
     'themeToggle', 'brandLink', 'heroSection', 'dropZone', 'fileInput', 'chooseBtn', 'pasteBtn',
     'studioSection', 'fileBadge', 'fileName', 'fileMeta', 'changeFileBtn',
     'scanBanner', 'scanText', 'scanPct', 'scanBar',
-    'pageRangeField', 'pageRangeInput', 'rescanBtn', 'splitSubpartsToggle',
+    'pageRangeField', 'pageRangeInput', 'rescanBtn', 'splitSubpartsToggle', 'showTitlesToggle',
     'mmSlider', 'mmValue', 'paperGroup',
     'sumCount', 'genBtn', 'genWrap', 'genLabel', 'genPct', 'genBar', 'previewBtn',
     'slicesCount', 'selectAllBtn', 'sliceList', 'emptyState', 'toastWrap'
@@ -722,6 +729,7 @@
     pdfDoc: null,
     totalPages: 0,
     splitSubparts: true,
+    showTitles: true,
     mmPerMark: 22,
     minSpaceMm: 25,
     maxSpaceMm: 240,
@@ -1833,7 +1841,7 @@
         const stemBase = (!closesPrev && firstA.kind === 'sub' && firstA.main && firstA.main !== carried) ? firstA.main + ' stem' : '';
         const base = stemBase || (carried ? (lastLabel || carried) + ' continued' : 'Page ' + pageNum + ' intro');
         out.push({
-          id: uid(), pageNum, base, seg: '', label: base, isStem: !!stemBase,
+          id: uid(), pageNum, base, seg: '', label: base, isStem: !!stemBase, main: stemBase ? firstA.main : (carried || firstA.main || ''),
           topY: box.topY, bottomY: box.bottomY, x0: box.x0, x1: box.x1,
           marks: stemBase ? 0 : marks, hint: stemBase ? 0 : spaceHint(preText), enabled: true
         });
@@ -1905,7 +1913,7 @@
 
       const box = autoCrop(entry, topY, bottomY);
       out.push({
-        id: uid(), pageNum, base, seg: '', label: base, isStem,
+        id: uid(), pageNum, base, seg: '', label: base, isStem, main: a.main || '',
         topY: box.topY, bottomY: box.bottomY, x0: box.x0, x1: box.x1,
         marks: isStem ? 0 : marks, hint: isStem ? 0 : spaceHint(blockText),
         enabled: true
@@ -1923,7 +1931,7 @@
       const base = state.sourceType === 'image' ? 'Full image' : 'Page ' + pageNum;
       const box = autoCrop(entry, topY, bottomY);
       out.push({
-        id: uid(), pageNum, base, seg: '', label: base, isStem: false,
+        id: uid(), pageNum, base, seg: '', label: base, isStem: false, main: '',
         topY: box.topY, bottomY: box.bottomY, x0: box.x0, x1: box.x1,
         marks, hint: spaceHint(cl.map((l) => l.text).join(' ')), enabled: true
       });
@@ -2057,6 +2065,12 @@
           break;
         }
       }
+      // Basic numbering: questions are numbered 1, 2, 3 in slice order, whatever the paper says.
+      for (const s of all) {
+        s.origBase = s.base;
+        s.origMain = s.main || ((String(s.base).match(/^Q\d+/) || [])[0] || '');
+      }
+      renumberSlices(all);
       state.slices = all;
       renderSlices();
       scanUI(true, 'Done', 100);
@@ -2079,6 +2093,40 @@
   /* ============================================================
      Thumbnails
      ============================================================ */
+  // A merged slice holds several parts, each with its own page and rectangle.
+  function sliceParts(s) {
+    return Array.isArray(s.parts) && s.parts.length ? s.parts : [s];
+  }
+  function slicePages(s) {
+    const pages = [];
+    for (const p of sliceParts(s)) if (pages.indexOf(p.pageNum) === -1) pages.push(p.pageNum);
+    return pages;
+  }
+
+  // Basic numbering: questions are numbered 1, 2, 3 in slice order, whatever the paper says.
+  // Parts of the same question keep the same number.
+  function renumberSlices(list) {
+    const arr = list || state.slices;
+    let n = 0;
+    const map = new Map();
+    for (const s of arr) {
+      if (s.edited) continue;
+      const src = String(s.origBase != null ? s.origBase : s.base);
+      const key = s.origMain != null ? s.origMain : (s.main || '');
+      let num;
+      if (key && map.has(key)) num = map.get(key);
+      else {
+        n++;
+        if (key) map.set(key, n);
+        num = n;
+      }
+      const suffix = src.replace(/^(?:Q\d+|Page\s+\d+\s+intro|Full image|Question\s+\d+)\b/i, '').trim();
+      const seg = s.seg ? ' ' + s.seg : '';
+      s.base = 'Q' + num + (suffix ? ' ' + suffix : '') + seg;
+      s.label = s.base;
+    }
+  }
+
   // Crop rectangle of a slice in page pixels. x0/x1 let the user crop the sides.
   function sliceBox(s) {
     const entry = state.pages.get(s.pageNum);
@@ -2090,13 +2138,13 @@
     return { x0, x1, top, bottom, W, H };
   }
 
-  // Preview image for the card: full page width plus some page context above and below,
+  // Preview image for one part of a slice: full page width plus some page context above and below,
   // so the crop edges can be dragged outwards as well as inwards.
-  function viewFor(s, maxW) {
+  function viewForPart(part, keyBase, maxW) {
     maxW = maxW || 720;
-    const entry = state.pages.get(s.pageNum);
+    const entry = state.pages.get(part.pageNum);
     if (!entry) return null;
-    const b = sliceBox(s);
+    const b = sliceBox(part);
     const h = b.bottom - b.top;
     const ctxTop = Math.max(0, b.top - Math.round(Math.max(50, Math.min(140, h * 0.6))));
     const ctxBottom = Math.min(b.H, b.bottom + Math.round(Math.max(150, Math.min(340, h * 1.2))));
@@ -2104,7 +2152,7 @@
     const padX = Math.round(b.W * 0.16);
     const ctxX0 = Math.max(0, b.x0 - padX);
     const ctxX1 = Math.min(b.W, b.x1 + padX);
-    const key = s.id + ':' + b.x0 + ':' + b.x1 + ':' + b.top + ':' + b.bottom + ':' + ctxX0 + ':' + ctxX1 + ':' + ctxTop + ':' + ctxBottom + ':' + maxW;
+    const key = keyBase + ':' + b.x0 + ':' + b.x1 + ':' + b.top + ':' + b.bottom + ':' + ctxX0 + ':' + ctxX1 + ':' + ctxTop + ':' + ctxBottom + ':' + maxW;
     let hit = state.thumbs.get(key);
     if (!hit) {
       const src = entry.canvas;
@@ -2148,9 +2196,7 @@
     return spaceFor(slice) + ' mm room';
   }
 
-  function cropHtml(s) {
-    const v = viewFor(s);
-    if (!v) return '';
+  function cropPartHtml(v, s, interactive) {
     const stageH = v.ctxBottom - v.ctxTop;
     const stageW = v.ctxX1 - v.ctxX0;
     const left = ((v.x0 - v.ctxX0) / stageW * 100).toFixed(2);
@@ -2158,27 +2204,45 @@
     const top = ((v.top - v.ctxTop) / stageH * 100).toFixed(2);
     const height = ((v.bottom - v.top) / stageH * 100).toFixed(2);
     return (
-      '<div class="crop" data-ctx-x0="' + v.ctxX0 + '" data-ctx-x1="' + v.ctxX1 + '" data-ctx-top="' + v.ctxTop + '" data-ctx-bottom="' + v.ctxBottom + '" data-w="' + v.W + '">' +
+      '<div class="crop' + (interactive ? '' : ' is-merged') + '" data-ctx-x0="' + v.ctxX0 + '" data-ctx-x1="' + v.ctxX1 + '" data-ctx-top="' + v.ctxTop + '" data-ctx-bottom="' + v.ctxBottom + '" data-w="' + v.W + '">' +
         '<img class="crop-img" src="' + v.url + '" width="' + v.cw + '" height="' + v.ch + '" alt="' + esc(s.label) + ' preview" draggable="false" loading="lazy" decoding="async">' +
-        '<div class="crop-box" data-act="split-at" title="Click inside to split here" style="left:' + left + '%;top:' + top + '%;width:' + width + '%;height:' + height + '%">' +
-          '<span class="h h-t" data-edge="top"></span>' +
-          '<span class="h h-b" data-edge="bottom"></span>' +
-          '<span class="h h-l" data-edge="left"></span>' +
-          '<span class="h h-r" data-edge="right"></span>' +
+        '<div class="crop-box' + (interactive ? '' : ' static') + '"' + (interactive ? ' data-act="split-at" title="Click inside to split here"' : '') + ' style="left:' + left + '%;top:' + top + '%;width:' + width + '%;height:' + height + '%">' +
+          (interactive ?
+            '<span class="h h-t" data-edge="top"></span>' +
+            '<span class="h h-b" data-edge="bottom"></span>' +
+            '<span class="h h-l" data-edge="left"></span>' +
+            '<span class="h h-r" data-edge="right"></span>' : '') +
         '</div>' +
       '</div>'
     );
   }
 
+  function cropHtml(s) {
+    const parts = sliceParts(s);
+    if (parts.length === 1) {
+      const v = viewForPart(parts[0], s.id);
+      return v ? cropPartHtml(v, s, true) : '';
+    }
+    const html = parts.map((p, i) => {
+      const v = viewForPart(p, s.id + ':' + i);
+      return v ? cropPartHtml(v, s, false) : '';
+    }).join('');
+    return html ? '<div class="crop-group">' + html + '</div>' : '';
+  }
+
   function cardHtml(s, idx) {
     const room = roomText(s);
+    const merged = Array.isArray(s.parts) && s.parts.length > 1;
+    const pages = slicePages(s);
+    const pageText = pages.length > 1 ? 'p.' + pages[0] + '–' + pages[pages.length - 1] : 'p.' + pages[0];
+    const hasNext = idx < state.slices.length - 1;
     return (
       '<article class="slice' + (s.enabled ? '' : ' is-off') + (s.isStem ? ' is-stem' : '') + '" data-idx="' + idx + '">' +
         '<div class="slice-top">' +
           '<label class="check" title="Include this slice"><input type="checkbox" data-act="toggle" ' + (s.enabled ? 'checked' : '') + ' aria-label="Include ' + esc(s.label) + '"></label>' +
           '<div class="slice-id">' +
             '<span class="badge">' + esc(s.label) + '</span>' +
-            '<span class="meta">p.' + s.pageNum + '</span>' +
+            '<span class="meta">' + pageText + '</span>' +
             '<span class="room" data-role="room">' + esc(room) + '</span>' +
           '</div>' +
           '<div class="tools">' +
@@ -2189,7 +2253,8 @@
                 '<button type="button" data-act="marks-inc" aria-label="Increase marks">+</button>' +
               '</div>') +
             '<button type="button" class="tbtn" data-act="edit" title="Change the question number, title or type">Edit</button>' +
-            '<button type="button" class="tbtn" data-act="split-mid" title="Split this slice in the middle">Split</button>' +
+            (hasNext ? '<button type="button" class="tbtn" data-act="merge-next" title="Join this slice with the next one, for a question split across pages">Merge</button>' : '') +
+            '<button type="button" class="tbtn" data-act="split-mid" title="' + (merged ? 'Delete this slice to split again' : 'Split this slice in the middle') + '"' + (merged ? ' disabled' : '') + '>Split</button>' +
             '<button type="button" class="tbtn danger" data-act="delete" title="Delete this slice" aria-label="Delete slice">✕</button>' +
           '</div>' +
         '</div>' +
@@ -2266,6 +2331,8 @@
       scheduleRooms();
     } else if (act === 'split-mid') {
       splitSlice(idx, 0.5);
+    } else if (act === 'merge-next') {
+      mergeSlices(idx);
     } else if (act === 'split-at') {
       if (e.target.closest('.h')) return;
       const stage = card.querySelector('.crop');
@@ -2281,6 +2348,7 @@
     } else if (act === 'delete') {
       dropThumbs(s.id);
       state.slices.splice(idx, 1);
+      renumberSlices();
       renderSlices();
       toast('Slice deleted.', 'info');
     } else if (act === 'edit') {
@@ -2376,6 +2444,7 @@
       s.base = v;
       s.seg = '';
       s.label = v;
+      s.edited = true;
       const badge = card.querySelector('.badge');
       if (badge) badge.textContent = v;
     } else if (act === 'type-set') {
@@ -2402,9 +2471,33 @@
   /* ============================================================
      One-click split
      ============================================================ */
+  function mergeSlices(idx) {
+    const a = state.slices[idx], b = state.slices[idx + 1];
+    if (!a || !b) return;
+    dropThumbs(a.id);
+    dropThumbs(b.id);
+    const copyPart = (p) => ({ pageNum: p.pageNum, topY: p.topY, bottomY: p.bottomY, x0: p.x0, x1: p.x1 });
+    const parts = sliceParts(a).map(copyPart).concat(sliceParts(b).map(copyPart));
+    const merged = Object.assign({}, a, {
+      id: uid(), parts, seg: '', edited: false, isStem: false,
+      marks: (Number(a.marks) || 0) + (Number(b.marks) || 0),
+      hint: Math.max(Number(a.hint) || 0, Number(b.hint) || 0),
+      origBase: a.edited ? a.base : (a.origBase != null ? a.origBase : a.base),
+      origMain: a.edited ? '' : (a.origMain != null ? a.origMain : (a.main || ''))
+    });
+    state.slices.splice(idx, 2, merged);
+    renumberSlices();
+    renderSlices();
+    toast('Merged into ' + merged.label + '.', 'ok');
+  }
+
   function splitSlice(idx, ratio) {
     const orig = state.slices[idx];
     if (!orig) return;
+    if (Array.isArray(orig.parts) && orig.parts.length > 1) {
+      toast('Merged slices cannot be split. Delete this slice to split again.', 'info');
+      return;
+    }
     const r = clamp(ratio, 0.02, 0.98);
     const target = orig.topY + (orig.bottomY - orig.topY) * r;
     // Land on a real gap between lines, so no line of text is cut in half.
@@ -2423,6 +2516,7 @@
     top.label = orig.base + ' ' + top.seg;
     bot.label = orig.base + ' ' + bot.seg;
     state.slices.splice(idx, 1, top, bot);
+    renumberSlices();
     renderSlices();
     toast('Split into ' + top.label + ' and ' + bot.label + '.', 'ok');
   }
@@ -2467,6 +2561,7 @@
     const usedStems = new Set();
     for (const s of active) {
       if (s.isStem) continue;
+      if (Array.isArray(s.parts) && s.parts.length > 1) continue;
       const st = stemForPart(s);
       if (st) { repeatStem.set(s.id, st); usedStems.add(st.id); }
     }
@@ -2499,11 +2594,11 @@
       const imgCache = new Map();
       const gridCache = new Map();
 
-      // Crop + embed once per slice (PNG keeps text crisp).
-      const embedSlice = async (s) => {
-        if (imgCache.has(s.id)) return imgCache.get(s.id);
+      // Crop + embed once per part (PNG keeps text crisp).
+      const embedPart = async (s, cacheKey) => {
+        if (imgCache.has(cacheKey)) return imgCache.get(cacheKey);
         const entry = state.pages.get(s.pageNum);
-        if (!entry) throw new Error('Page data is missing for ' + s.label + '.');
+        if (!entry) throw new Error('Page data is missing.');
         const src = entry.canvas;
         const box = sliceBox(s);
         const cw = box.x1 - box.x0, ch = box.bottom - box.top;
@@ -2516,7 +2611,7 @@
         const blob = await new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('Could not encode slice image.'))), 'image/png'));
         const img = await doc.embedPng(new Uint8Array(await blob.arrayBuffer()));
         const out = { img, w: cw, h: ch, frac: cw / src.width };
-        imgCache.set(s.id, out);
+        imgCache.set(cacheKey, out);
         return out;
       };
 
@@ -2584,23 +2679,27 @@
         setGen('Setting ' + s.label + '…', 4 + (i / list.length) * 90);
         await tick();
 
-        const headH = 27;
+        const headH = state.showTitles ? 27 : 0;
         const gap = 14;
         const padImg = 9;
         const lift = 12;
         const CH = BOTTOM - MT;
         const stem = repeatStem.get(s.id) || null;
-        // --- slice image: always centred, at the same scale as the page, even after side cropping ---
-        const im = await embedSlice(s);
-        const sim = stem ? await embedSlice(stem) : null;
+        // --- slice images: always centred, at the same scale as the page, even after side cropping ---
+        const parts = sliceParts(s);
+        const ims = [];
+        for (let pi = 0; pi < parts.length; pi++) ims.push(await embedPart(parts[pi], s.id + ':' + pi));
+        const sim = stem ? await embedPart(stem, stem.id + ':stem') : null;
         const sizeFor = (x) => { const w = CW * x.frac; return { w, h: w * (x.h / x.w) }; };
-        const partSize = sizeFor(im);
+        const sizes = ims.map(sizeFor);
         const stemSize = sim ? sizeFor(sim) : null;
         const heads = stem ? headH * 2 + lift : headH;
         const reqWork = s.isStem ? 0 : spaceFor(s) * MM;
         const hasSpace = !s.isStem && reqWork > 0;
         const reserve = hasSpace ? Math.min(reqWork, CH * 0.42) : gap;
         const imgRoom = Math.max(40, CH - heads - (hasSpace ? padImg : 0) - reserve);
+        const partTotal = () => sizes.reduce((a, z) => a + z.h, 0);
+        const scaleSizes = (k) => { for (const z of sizes) { z.w *= k; z.h *= k; } };
 
         // Keep the repeated stem short, so the part and its working space stay on one page.
         if (stemSize) {
@@ -2608,25 +2707,27 @@
           if (stemSize.h > cap) { const k = cap / stemSize.h; stemSize.w *= k; stemSize.h *= k; }
         }
         const partCap = imgRoom * (stem ? 0.66 : (hasSpace ? 0.9 : 1));
-        if (partSize.h > partCap) { const k = partCap / partSize.h; partSize.w *= k; partSize.h *= k; }
-        if (stemSize && stemSize.h + partSize.h > imgRoom) {
-          const k = imgRoom / (stemSize.h + partSize.h);
+        if (partTotal() > partCap) scaleSizes(partCap / partTotal());
+        if (stemSize && stemSize.h + partTotal() > imgRoom) {
+          const k = imgRoom / (stemSize.h + partTotal());
           stemSize.w *= k; stemSize.h *= k;
-          partSize.w *= k; partSize.h *= k;
+          scaleSizes(k);
         }
 
         // The working area always runs to the bottom of the page. A new page starts
         // when the room chosen for this question cannot fit under its image.
         const stemH = stemSize ? stemSize.h + lift : 0;
-        const blockH = heads + stemH + partSize.h + (hasSpace ? padImg + Math.min(reqWork, imgRoom) : 0) + gap;
+        const blockH = heads + stemH + partTotal() + (hasSpace ? padImg + Math.min(reqWork, imgRoom) : 0) + gap;
 
         // keep a lone stem on the same page as the next slice when there is room
         let look = 0;
         if (s.isStem) {
           const n = list[i + 1];
-          const ne = n ? state.pages.get(n.pageNum) : null;
-          if (n && ne) {
-            const nh = CW * ((n.bottomY - n.topY) / ne.width);
+          if (n) {
+            const nh = sliceParts(n).reduce((sum, p) => {
+              const e = state.pages.get(p.pageNum);
+              return sum + (e ? CW * (p.bottomY - p.topY) / e.width : 0);
+            }, 0);
             const nw = n.isStem ? 0 : Math.min(spaceFor(n) * MM, 120);
             look = Math.min(300, headH + nh + nw + 40);
           }
@@ -2634,6 +2735,7 @@
         if (top > MT + 4 && top + blockH + look > BOTTOM) newPage();
 
         const drawHead = (label, italic, marksN) => {
+          if (!state.showTitles) return;
           page.drawText(winAnsi(label), {
             x: MX, y: A4_H - top - 15, size: 15, font: italic ? serifItalic : serif,
             color: rgb(0.07, 0.08, 0.11)
@@ -2663,9 +2765,12 @@
         const marksN = Number(s.marks) || 0;
         drawHead(s.label, s.isStem, s.isStem ? 0 : marksN);
 
-        // --- slice image ---
-        page.drawImage(im.img, { x: MX + (CW - partSize.w) / 2, y: A4_H - top - partSize.h, width: partSize.w, height: partSize.h });
-        top += partSize.h;
+        // --- slice images ---
+        for (let pi = 0; pi < sizes.length; pi++) {
+          const z = sizes[pi];
+          page.drawImage(ims[pi].img, { x: MX + (CW - z.w) / 2, y: A4_H - top - z.h, width: z.w, height: z.h });
+          top += z.h;
+        }
 
         // --- working space: fills the rest of the page ---
         if (hasSpace) {
@@ -2919,6 +3024,10 @@
   els.splitSubpartsToggle.addEventListener('change', (e) => {
     state.splitSubparts = e.target.checked;
     if (state.sourceType === 'image' || state.pdfDoc) scan();
+  });
+
+  els.showTitlesToggle.addEventListener('change', (e) => {
+    state.showTitles = e.target.checked;
   });
 
   els.mmSlider.addEventListener('input', (e) => {
