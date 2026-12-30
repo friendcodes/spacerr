@@ -245,6 +245,10 @@
   .scan .track{height:5px;border-radius:99px;background:var(--track);overflow:hidden}
   .scan .track i{display:block;height:100%;width:0;border-radius:99px;background:var(--grad);transition:width .25s linear}
 
+  .warn-strip{display:flex;align-items:center;gap:12px;padding:11px 16px;border-radius:20px;border-color:rgba(221,128,47,.38);background:color-mix(in srgb,var(--warm) 13%,var(--glass-2))}
+  .warn-strip .warn-ic{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;flex:none;font-weight:800;font-size:13px;color:#fff;background:var(--warm)}
+  .warn-strip b{display:block;font-size:12.5px;font-weight:700}
+  .warn-strip small{display:block;font-size:11.5px;color:var(--ink-2);line-height:1.4}
   .workspace{display:grid;grid-template-columns:minmax(0,350px) minmax(0,1fr);gap:18px;align-items:start}
   .controls{display:flex;flex-direction:column;gap:14px;position:sticky;top:82px;max-height:calc(100svh - 96px);overflow:auto;padding-bottom:4px;scrollbar-width:thin}
   .panel{padding:19px 18px 18px;border-radius:24px}
@@ -602,6 +606,11 @@
       </div>
     </div>
 
+    <div id="lowResWarn" class="warn-strip glass" hidden>
+      <span class="warn-ic" aria-hidden="true">!</span>
+      <div><b>Low image quality</b><small>This file looks low resolution, so questions may look blurry. Use a higher quality PDF for best results.</small></div>
+    </div>
+
     <div id="scanBanner" class="scan glass" hidden>
       <span class="ring" aria-hidden="true"></span>
       <div class="body">
@@ -635,13 +644,7 @@
 
         <div class="panel glass">
           <h3 class="eyebrow">Space and paper</h3>
-          <div class="field-label">
-            <label for="mmSlider">Room per mark</label>
-            <output id="mmValue">22 mm</output>
-          </div>
-          <input id="mmSlider" type="range" min="10" max="45" step="1" value="22" aria-label="Millimetres of working space per mark">
-          <div class="scale-marks"><span>compact</span><span>standard</span><span>generous</span></div>
-          <p class="hint">Marks come from the paper. Questions without marks use 35 mm plus space for keywords.</p>
+          <p class="hint">Room for working fills the rest of each question's page.</p>
           <div class="divider"></div>
           <div class="field-label"><span>Paper style</span></div>
           <div id="paperGroup" class="papers" role="group" aria-label="Writing paper style">
@@ -650,6 +653,14 @@
             <button class="paper" type="button" data-paper="lines" aria-pressed="false"><span class="swatch"></span>Ruled lines</button>
             <button class="paper" type="button" data-paper="blank" aria-pressed="false"><span class="swatch"></span>Plain white</button>
           </div>
+          <div class="divider"></div>
+          <div class="field-label">
+            <label for="zoomSlider">Question zoom</label>
+            <output id="zoomValue">100%</output>
+          </div>
+          <input id="zoomSlider" type="range" min="80" max="200" step="5" value="100" aria-label="Question image zoom">
+          <div class="scale-marks"><span>smaller</span><span>auto</span><span>larger</span></div>
+          <p class="hint">Questions are enlarged to fill the page width. Move the slider to make them bigger or smaller.</p>
         </div>
 
         <div class="cta">
@@ -718,7 +729,7 @@
     'studioSection', 'fileBadge', 'fileName', 'fileMeta', 'changeFileBtn',
     'scanBanner', 'scanText', 'scanPct', 'scanBar',
     'pageRangeField', 'pageRangeInput', 'rescanBtn', 'splitSubpartsToggle', 'showTitlesToggle',
-    'mmSlider', 'mmValue', 'paperGroup',
+    'zoomSlider', 'zoomValue', 'lowResWarn', 'paperGroup',
     'sumCount', 'genBtn', 'genWrap', 'genLabel', 'genPct', 'genBar', 'previewBtn',
     'slicesCount', 'selectAllBtn', 'sliceList', 'emptyState', 'toastWrap'
   ].forEach((id) => { els[id] = $(id); });
@@ -733,6 +744,8 @@
     mmPerMark: 22,
     minSpaceMm: 25,
     maxSpaceMm: 240,
+    zoom: 1,
+    lowRes: false,
     gridStyle: 'dots',
     pages: new Map(),      // pageNum -> { canvas, width, height, scale, ink }
     lines: new Map(),      // pageNum -> raw text lines
@@ -956,32 +969,66 @@
   }
 
   // Safe place to split a slice: the nearest gap between ink rows, never inside a line.
+  // Reads the pixels directly with a stricter threshold, so faint anti-aliasing or light
+  // shading between two close lines does not look like ink. If there is no clean gap at all
+  // (touching lines, a vertical diagram edge, a low-res scan), it cuts at the row with the
+  // least ink near the click instead of refusing to split.
   function splitPoint(pageNum, topY, bottomY, target) {
     const entry = state.pages.get(pageNum);
     if (!entry) return -1;
-    const ink = inkProfile(entry);
-    const h = entry.height;
-    const lo = clamp(Math.floor(topY) + 8, 0, h);
-    const hi = clamp(Math.ceil(bottomY) - 8, 0, h);
+    const h = entry.height, w = entry.width;
+    const lo = clamp(Math.floor(topY) + 4, 0, h);
+    const hi = clamp(Math.ceil(bottomY) - 4, 0, h);
     if (hi <= lo) return -1;
+    target = clamp(Math.round(target), lo, hi);
+    let profile = null;
+    try {
+      const d = entry.canvas.getContext('2d').getImageData(0, lo, w, hi - lo).data;
+      profile = new Uint32Array(hi - lo);
+      for (let y = 0; y < hi - lo; y++) {
+        let count = 0;
+        const off = y * w * 4;
+        for (let x = 0; x < w; x++) {
+          const i = off + x * 4;
+          if (d[i] < 170 || d[i + 1] < 170 || d[i + 2] < 170) count++;
+        }
+        profile[y] = count;
+      }
+    } catch (e) { profile = null; }
+    if (!profile) {
+      const ink = inkProfile(entry);
+      profile = new Uint32Array(hi - lo);
+      for (let y = lo; y < hi; y++) profile[y - lo] = ink[y];
+    }
+    const inkAt = (y) => profile[y - lo];
     let firstInk = -1, lastInk = -1;
-    for (let y = lo; y < hi; y++) if (ink[y] > 0) { if (firstInk < 0) firstInk = y; lastInk = y; }
-    if (firstInk < 0) return -1;
+    for (let y = lo; y < hi; y++) if (inkAt(y) > 0) { if (firstInk < 0) firstInk = y; lastInk = y; }
+    if (firstInk < 0) return target;
     let best = -1, bestScore = Infinity;
     let y = lo;
     while (y < hi) {
-      if (ink[y] > 0) { y++; continue; }
+      if (inkAt(y) > 0) { y++; continue; }
       const a = y;
-      while (y < hi && ink[y] === 0) y++;
+      while (y < hi && inkAt(y) === 0) y++;
       const b = y;
       if (a <= firstInk || b > lastInk) continue; // outer margin, not a gap inside the content
       const width = b - a;
-      if (width < 3) continue;
       const mid = (a + b) / 2;
-      const score = Math.abs(mid - target) - Math.min(width, 20) * 0.75;
+      const score = Math.abs(mid - target) - Math.min(width, 30) * 1.2;
       if (score < bestScore) { bestScore = score; best = Math.round(mid); }
     }
-    return best;
+    if (best > lo && best < hi) return best;
+    // No clean gap: use the lightest row nearest the target.
+    let minInk = Infinity;
+    for (let yy = lo; yy < hi; yy++) if (profile[yy - lo] < minInk) minInk = profile[yy - lo];
+    const tol = Math.max(1, Math.ceil(minInk * 1.25));
+    let fallback = target, fbScore = Infinity;
+    for (let yy = lo; yy < hi; yy++) {
+      if (profile[yy - lo] > tol) continue;
+      const sc = Math.abs(yy - target);
+      if (sc < fbScore) { fbScore = sc; fallback = yy; }
+    }
+    return fallback;
   }
 
   async function extractPdfLines(pageNum, entry) {
@@ -1465,7 +1512,7 @@
         const num = parseInt(ip[1], 10);
         const tok = ip[2].toLowerCase();
         if (num >= 1 && num <= 60) {
-          return { type: 'inline', num, label: 'Q' + num, rank: subRank(tok), subLabel: '(' + tok + ')' };
+          return { type: 'inline', num, label: 'Q' + num, rank: subRank(tok), tok, subLabel: '(' + tok + ')' };
         }
       }
     }
@@ -1479,8 +1526,10 @@
         // A bare label with only a number, or a line that reads like the middle of a sentence,
         // is not a new part.
         const sentence = /^[a-z]{2,}\b/.test(rest) && !/^(sin|cos|tan|sec|cosec|cot|log|ln|exp|dy|dx)\b/.test(rest);
-        if ((!rest || /[A-Za-z]/.test(rest)) && !sentence) {
-          return { type: 'sub', rank: subRank(tok), label: '(' + tok + ')' };
+        // OCR noise like "(i) bbbbbbb" or a repeated single letter is not a real part.
+        const junk = /^([A-Za-z])\1{2,}/i.test(rest.replace(/\s+/g, ''));
+        if (!junk && (!rest || /[A-Za-z]/.test(rest)) && !sentence) {
+          return { type: 'sub', rank: subRank(tok), label: '(' + tok + ')', tok };
         }
       }
     }
@@ -1708,7 +1757,7 @@
         if (mm.type === 'inline') {
           if (state.splitSubparts) {
             lastSub = mm.rank;
-            anchors.push({ lineIdx: idx, kind: 'sub', main: pageMain, label: pageMain + ' ' + mm.subLabel });
+            anchors.push({ lineIdx: idx, kind: 'sub', main: pageMain, label: pageMain + ' ' + mm.subLabel, tok: mm.tok });
           } else {
             anchors.push({ lineIdx: idx, kind: 'main', main: pageMain, label: pageMain });
           }
@@ -1727,7 +1776,7 @@
         if (info.num !== currentNum || !state.splitSubparts) return;
         if (info.rank <= lastSub) return;
         lastSub = info.rank;
-        anchors.push({ lineIdx: idx, kind: 'sub', main: pageMain, label: (pageMain ? pageMain + ' ' : '') + info.subLabel });
+        anchors.push({ lineIdx: idx, kind: 'sub', main: pageMain, label: (pageMain ? pageMain + ' ' : '') + info.subLabel, tok: String(info.subLabel).replace(/\D/g, '') || 'sub' });
         return;
       }
       if (info.type === 'scisub') {
@@ -1752,8 +1801,35 @@
       if (info.type !== 'sub' || !state.splitSubparts) return;
       if (info.rank <= lastSub) return;
       lastSub = info.rank;
-      anchors.push({ lineIdx: idx, kind: 'sub', main: pageMain, label: (pageMain ? pageMain + ' ' : '') + info.label });
+      anchors.push({ lineIdx: idx, kind: 'sub', main: pageMain, label: (pageMain ? pageMain + ' ' : '') + info.label, tok: info.tok });
     });
+
+    // Drop implausible part anchors. A lone roman numeral part directly under a question
+    // (like "Q5 (i)") is almost always a list item, a diagram label or OCR noise.
+    // Roman parts are kept only as a real sequence (i), (ii), or when no lettered parts exist.
+    (function filterAnchors() {
+      const groups = new Map();
+      for (let i = 0; i < anchors.length; i++) {
+        const a = anchors[i];
+        if (a.kind !== 'sub') continue;
+        const key = a.main || '';
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(i);
+      }
+      const dropIdx = new Set();
+      const isRoman = (a) => !!a.tok && /^[ivx]+$/i.test(a.tok) && ROMAN_RANK[a.tok.toLowerCase()] != null;
+      for (const idxs of groups.values()) {
+        const letters = idxs.filter((i) => !isRoman(anchors[i]));
+        const romans = idxs.filter((i) => isRoman(anchors[i]));
+        if (!romans.length) continue;
+        if (letters.length || romans.length < 2) {
+          for (const i of romans) dropIdx.add(i);
+        }
+      }
+      if (dropIdx.size) {
+        for (let i = anchors.length - 1; i >= 0; i--) if (dropIdx.has(i)) anchors.splice(i, 1);
+      }
+    })();
     lastNum = currentNum;
     main = pageMain;
     const rawAnchorAt = new Set(anchors.map((a) => a.lineIdx));
@@ -1858,8 +1934,28 @@
       const block = content.slice(start, end).filter((l) => !l.drop);
       if (!block.length) continue;
 
-      const isStem = a.kind === 'main' && !!next && next.kind === 'sub' && next.main === a.main;
       const first = block[0], last = block[block.length - 1];
+      let isStem = a.kind === 'main' && !!next && next.kind === 'sub' && next.main === a.main;
+      if (isStem) {
+        const blockTextAll = block.map((l) => l.text).join(' ').trim();
+        const headText = block[0].text.replace(/^(?:question\s+|q(?:uestion)?\.?\s*)?\d{1,2}\s*[\.\):]?\s*/i, '').trim();
+        // Words that belong to the stem: ignore a bare number, a marks tag or a "Total" line.
+        const stemWords = /[A-Za-z]{2,}/.test(headText.replace(/\b(?:marks?|total|question|continued|turn over)\b/gi, '').replace(/[\s\(\)\[\].,:;|\-]+/g, ' ').trim());
+        const nextY = content[next.start] ? content[next.start].topY - pad : H;
+        const extInk = inkSpanBelow(entry, last.bottomY + 1, Math.max(last.bottomY + 2, nextY), 0.10);
+        const hasVisual = extInk > 0;
+        const ownMarks = detectMarks(block, false, W);
+        // Inline parts like "(a) ... (b) ..." on the heading line mean this is a part, not a stem.
+        const inlineParts = (blockTextAll.match(/\(\s*[a-h]\s*\)\s+\S/gi) || []).length;
+        if (inlineParts >= 2 || ownMarks > 0) {
+          isStem = false;
+        } else if (!stemWords && !hasVisual) {
+          // The heading is only a number (like "5" or "Question 5"): drop it, the parts cover the content.
+          continue;
+        } else {
+          isStem = true;
+        }
+      }
       const rawTop = Math.max(0, first.topY - pad);
       const nextLine = next ? content[next.start] : null;
       const nextTop = nextLine ? nextLine.topY - pad : H;
@@ -2127,6 +2223,30 @@
     }
   }
 
+  // Auto zoom: scale a question crop so it fills the page width, without stretching
+  // tiny crops too far. Low-resolution files get a smaller cap, so they stay readable.
+  function autoZoomFor(s) {
+    if (!s) return 1;
+    const parts = sliceParts(s);
+    let maxFrac = 0;
+    for (const p of parts) {
+      const entry = state.pages.get(p.pageNum);
+      if (!entry) continue;
+      const b = sliceBox(p);
+      maxFrac = Math.max(maxFrac, (b.x1 - b.x0) / entry.width);
+    }
+    if (maxFrac <= 0) return 1;
+    const cap = state.lowRes ? 1.8 : 2.6;
+    return clamp(1 / maxFrac, 1, cap);
+  }
+  function effectiveZoom(s) {
+    return clamp(autoZoomFor(s) * (state.zoom || 1), 0.5, 4);
+  }
+  function zoomText(s) {
+    const k = effectiveZoom(s);
+    return k > 1.06 ? '×' + k.toFixed(1) + ' zoom' : '';
+  }
+
   // Crop rectangle of a slice in page pixels. x0/x1 let the user crop the sides.
   function sliceBox(s) {
     const entry = state.pages.get(s.pageNum);
@@ -2244,6 +2364,7 @@
             '<span class="badge">' + esc(s.label) + '</span>' +
             '<span class="meta">' + pageText + '</span>' +
             '<span class="room" data-role="room">' + esc(room) + '</span>' +
+            '<span class="meta" data-role="zoom">' + esc(zoomText(s)) + '</span>' +
           '</div>' +
           '<div class="tools">' +
             (s.isStem ? '' :
@@ -2279,6 +2400,17 @@
     els.emptyState.hidden = state.slices.length > 0;
     els.slicesCount.textContent = state.slices.length ? String(state.slices.length) : '';
     updateSummary();
+    if (typeof refreshZoomLabels === 'function') refreshZoomLabels();
+  }
+
+  function refreshZoomLabels() {
+    const cards = els.sliceList.children;
+    for (let i = 0; i < cards.length; i++) {
+      const s = state.slices[+cards[i].dataset.idx];
+      if (!s) continue;
+      const el = cards[i].querySelector('[data-role="zoom"]');
+      if (el) el.textContent = zoomText(s);
+    }
   }
 
   function updateSummary() {
@@ -2343,7 +2475,7 @@
       const ctxTop = +stage.dataset.ctxTop, ctxBottom = +stage.dataset.ctxBottom;
       const pageY = ctxTop + ((e.clientY - r.top) / r.height) * (ctxBottom - ctxTop);
       const ratio = (pageY - s.topY) / (s.bottomY - s.topY);
-      if (ratio <= 0.02 || ratio >= 0.98) { toast('Click inside the question to split it.', 'info'); return; }
+      if (ratio <= 0.005 || ratio >= 0.995) { toast('Click inside the question to split it.', 'info'); return; }
       splitSlice(idx, ratio);
     } else if (act === 'delete') {
       dropThumbs(s.id);
@@ -2498,13 +2630,17 @@
       toast('Merged slices cannot be split. Delete this slice to split again.', 'info');
       return;
     }
+    if (orig.bottomY - orig.topY < 14) {
+      toast('This slice is too small to split.', 'err');
+      return;
+    }
     const r = clamp(ratio, 0.02, 0.98);
     const target = orig.topY + (orig.bottomY - orig.topY) * r;
     // Land on a real gap between lines, so no line of text is cut in half.
-    const y = splitPoint(orig.pageNum, orig.topY, orig.bottomY, target);
-    if (y <= orig.topY + 8 || y >= orig.bottomY - 8) {
-      toast('Click between two lines or blocks to split here.', 'err');
-      return;
+    // fallback is clamped when the page has no clean gap, so splitting still works.
+    let y = splitPoint(orig.pageNum, orig.topY, orig.bottomY, target);
+    if (y <= orig.topY + 3 || y >= orig.bottomY - 3) {
+      y = Math.round(clamp(target, orig.topY + 4, orig.bottomY - 4));
     }
     dropThumbs(orig.id);
     const seg = orig.seg || '';
@@ -2690,9 +2826,14 @@
         const ims = [];
         for (let pi = 0; pi < parts.length; pi++) ims.push(await embedPart(parts[pi], s.id + ':' + pi));
         const sim = stem ? await embedPart(stem, stem.id + ':stem') : null;
-        const sizeFor = (x) => { const w = CW * x.frac; return { w, h: w * (x.h / x.w) }; };
-        const sizes = ims.map(sizeFor);
-        const stemSize = sim ? sizeFor(sim) : null;
+        const zPart = effectiveZoom(s);
+        const sizeFor = (x, z) => {
+          let w = CW * x.frac * z;
+          if (w > CW) w = CW;
+          return { w, h: w * (x.h / x.w) };
+        };
+        const sizes = ims.map((x) => sizeFor(x, zPart));
+        const stemSize = sim ? sizeFor(sim, stem ? effectiveZoom(stem) : 1) : null;
         const heads = stem ? headH * 2 + lift : headH;
         const reqWork = s.isStem ? 0 : spaceFor(s) * MM;
         const hasSpace = !s.isStem && reqWork > 0;
@@ -2724,9 +2865,14 @@
         if (s.isStem) {
           const n = list[i + 1];
           if (n) {
+            const nz = effectiveZoom(n);
             const nh = sliceParts(n).reduce((sum, p) => {
               const e = state.pages.get(p.pageNum);
-              return sum + (e ? CW * (p.bottomY - p.topY) / e.width : 0);
+              if (!e) return sum;
+              const b = sliceBox(p);
+              const frac = (b.x1 - b.x0) / e.width;
+              const w = Math.min(CW, CW * frac * nz);
+              return sum + w * ((b.bottom - b.top) / Math.max(1, b.x1 - b.x0));
             }, 0);
             const nw = n.isStem ? 0 : Math.min(spaceFor(n) * MM, 120);
             look = Math.min(300, headH + nh + nw + 40);
@@ -2830,6 +2976,8 @@
     state.scanToken++;
     state.gen++;
     state.scanPages = 0;
+    state.lowRes = false;
+    els.lowResWarn.hidden = true;
     state.pages.clear();
     state.lines.clear();
     state.thumbs.clear();
@@ -2864,6 +3012,45 @@
       img.onerror = () => rej(new Error('The image could not be decoded.'));
       img.src = src;
     });
+  }
+
+  function applyLowResWarn(low) {
+    state.lowRes = !!low;
+    els.lowResWarn.hidden = !state.lowRes;
+    if (state.lowRes) toast('This file looks low resolution. Questions may look blurry. Use a higher quality PDF for best results.', 'info');
+  }
+
+  // A scanned pdf with no text layer holds page images. If the biggest image on the
+  // first page is narrow, the scan is low resolution and crops will look blurry.
+  async function pdfLooksLowRes(doc) {
+    try {
+      if (!window.pdfjsLib || !window.pdfjsLib.OPS) return false;
+      const OPS = window.pdfjsLib.OPS;
+      const page = await doc.getPage(1);
+      const ops = await page.getOperatorList();
+      if (!ops || !ops.fnArray) return false;
+      let hasText = false, maxW = 0;
+      const note = (w) => { w = Number(w) || 0; if (w >= 50 && w <= 30000 && w > maxW) maxW = w; };
+      for (let i = 0; i < ops.fnArray.length; i++) {
+        const fn = ops.fnArray[i];
+        const args = ops.argsArray[i] || [];
+        if (fn === OPS.showText || fn === OPS.showSpacedText) { hasText = true; continue; }
+        if (fn === OPS.paintJpegXObject) { note(args[1]); continue; }
+        if (fn === OPS.paintImageXObject || fn === OPS.paintImageXObjectRepeat) {
+          if (args.length >= 3) note(args[1]);
+          const id = args[0];
+          for (const st of [page.objs, page.commonObjs]) {
+            if (!st || !id) continue;
+            try {
+              const obj = (typeof st.has === 'function' && !st.has(id)) ? null : st.get(id);
+              if (obj && obj.width) note(obj.width);
+            } catch (e) { /* image not ready yet */ }
+          }
+        }
+      }
+      if (hasText) return false;
+      return maxW > 0 && maxW < 1000;
+    } catch (e) { return false; }
   }
 
   async function handleFile(file) {
@@ -2903,6 +3090,7 @@
         } else {
           els.pageRangeInput.value = 'all';
         }
+        applyLowResWarn(await pdfLooksLowRes(doc));
       } else {
         state.sourceType = 'image';
         state.pdfDoc = null;
@@ -2924,6 +3112,7 @@
           cx.drawImage(img, 0, 0, cw, ch);
           state.pages.set(1, { canvas: cv, width: cw, height: ch, scale: 1, ink: null });
           els.fileMeta.textContent = 'Image, ' + cw + ' × ' + ch + ' px';
+          applyLowResWarn(w0 < 900 || h0 < 900);
         } finally {
           URL.revokeObjectURL(url);
         }
@@ -3030,11 +3219,11 @@
     state.showTitles = e.target.checked;
   });
 
-  els.mmSlider.addEventListener('input', (e) => {
-    state.mmPerMark = clamp(parseInt(e.target.value, 10) || 22, 10, 45);
-    els.mmValue.textContent = state.mmPerMark + ' mm';
-    els.mmSlider.style.setProperty('--fill', ((state.mmPerMark - 10) / 35 * 100).toFixed(1) + '%');
-    scheduleRooms();
+  els.zoomSlider.addEventListener('input', (e) => {
+    state.zoom = clamp((parseInt(e.target.value, 10) || 100) / 100, 0.5, 2);
+    els.zoomValue.textContent = Math.round(state.zoom * 100) + '%';
+    els.zoomSlider.style.setProperty('--fill', ((state.zoom * 100 - 80) / 120 * 100).toFixed(1) + '%');
+    refreshZoomLabels();
   });
 
   els.paperGroup.addEventListener('click', (e) => {
@@ -3074,8 +3263,8 @@
   }, { passive: true });
 
   // Initial UI state
-  els.mmSlider.style.setProperty('--fill', ((state.mmPerMark - 10) / 35 * 100).toFixed(1) + '%');
-  els.mmValue.textContent = state.mmPerMark + ' mm';
+  els.zoomSlider.style.setProperty('--fill', ((state.zoom * 100 - 80) / 120 * 100).toFixed(1) + '%');
+  els.zoomValue.textContent = Math.round(state.zoom * 100) + '%';
   updateSummary();
 })();
 </script>
